@@ -2,8 +2,8 @@ from .telescope import Telescope
 from .ccd import CCD
 from .filterset import FilterSet
 from .preset_filters import SDSS_PRIMED, BESSEL
-from .preset_ccds import RM_Andor, CT_Andor, CT_FLI
-from .preset_telescopes import SARA_RM, SARA_CT
+from .preset_ccds import RM_Andor, CT_Andor, CT_FLI, VIRT_FLI
+from .preset_telescopes import SARA_RM, SARA_CT, VIRT
 
 __all__ = [
     "Telescope",
@@ -14,6 +14,8 @@ __all__ = [
     "RM_Andor",
     "CT_Andor",
     "CT_FLI",
+    "VIRT_FLI",
     "SARA_RM",
     "SARA_CT",
+    "VIRT",
 ]
