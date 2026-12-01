@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import subprocess
+from threading import Barrier
 
 from astropy.io import fits
 from astropy.wcs import WCS, Sip
@@ -230,6 +231,66 @@ def test_group_batch_forwarding_progress_and_partial_failures(tmp_path, solver, 
         assert kwargs['timeout'] == 45.
     plate.failed_paths.clear()
     assert b in plate.failed_paths
+
+
+def test_parallel_batch_overlaps_solves_and_preserves_selection_order(tmp_path, solver, monkeypatch):
+    first = image(tmp_path, 'first.fits', FIELD='first')
+    failed = image(tmp_path, 'failed.fits', FIELD='failed')
+    last = image(tmp_path, 'last.fits', FIELD='last')
+    original = failed.read_bytes()
+    collection = ImageFileCollection(tmp_path, filenames=[first.name, failed.name, last.name])
+    both_running = Barrier(2, timeout=5)
+    workdirs = {}
+    original_run = module.subprocess.run
+
+    def run(cmd, **kwargs):
+        field = fits.getval(cmd[1], 'FIELD')
+        workdirs[field] = kwargs['cwd']
+        if field in ('first', 'failed'):
+            both_running.wait()
+        if field == 'failed':
+            return subprocess.CompletedProcess(cmd, 1, '', 'no match')
+        return original_run(cmd, **kwargs)
+
+    monkeypatch.setattr(module.subprocess, 'run', run)
+    plate = PlateSolving(collection, overwrite=True)
+    result = plate.add_wcs_locally(workers=2)
+
+    assert result.files == [first.name, failed.name, last.name]
+    assert plate.solved_paths == (first, last)
+    assert list(plate.failed_paths) == [failed]
+    assert 'no match' in plate.failed_paths[failed]
+    assert failed.read_bytes() == original
+    assert all(WCS(fits.getheader(path)).has_celestial for path in plate.solved_paths)
+    assert len(set(workdirs.values())) == 3
+    assert not any(path.exists() for path in workdirs.values())
+
+
+@pytest.mark.parametrize('workers', [0, -1, True, 1.5, '2', None])
+def test_invalid_workers_fail_before_solving(tmp_path, solver, workers):
+    source = image(tmp_path)
+    original = source.read_bytes()
+    plate = PlateSolving(ImageFileCollection(tmp_path), overwrite=True)
+
+    with pytest.raises(ValueError, match='workers must be a positive integer'):
+        plate.add_wcs_locally(workers=workers)
+
+    assert not solver
+    assert source.read_bytes() == original
+
+
+def test_parallel_batch_rejects_output_alias_of_another_selected_input(tmp_path, solver):
+    first = image(tmp_path / 'in', 'first.fits')
+    second = image(tmp_path / 'in', 'second.fits')
+    output = tmp_path / 'out'
+    output.mkdir()
+    (output / first.name).symlink_to(second)
+    plate = PlateSolving(ImageFileCollection(first.parent), overwrite=True)
+
+    with pytest.raises(ValueError, match='overwrite another selected input'):
+        plate.add_wcs_locally(save_location=output, workers=2)
+
+    assert not solver
 
 
 @pytest.mark.parametrize('extra_args', ['--dir /tmp', '--new-fits=bad.fits', '--di=/tmp', 'other.fits', '--downsample', '-D /tmp', '--ra 123'])
