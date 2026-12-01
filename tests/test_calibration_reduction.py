@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from photozpy import Combine, ImageCollectionGroup, Reduction
+from photozpy.collections.image_collection_helpers import filter_image_collection_group
 from photozpy.telescope import SARA_CT
 
 
@@ -129,6 +130,27 @@ def test_registered_light_grouping_uses_field_not_object(tmp_path):
     assert len(combiner.master_paths) == 2
     np.testing.assert_allclose(contents(tmp_path / 'Master_field_a_g.fits'), 5)
     np.testing.assert_allclose(contents(tmp_path / 'Master_field_b_g.fits'), 9)
+
+
+def test_combine_filtered_group_keeps_only_selected_field_and_files(tmp_path):
+    night_a, night_b = tmp_path / 'night_a', tmp_path / 'night_b'
+    standard = image(night_a, 'standard.fits', 'Light', 5, FILTER='g', FIELD='SA101')
+    science = image(night_a, 'science.fits', 'Light', 9, FILTER='g', FIELD='science')
+    other = image(night_b, 'science.fits', 'Light', 11, FILTER='g', FIELD='science')
+    analysis = ImageCollectionGroup([night_b, night_a])
+    standard_images = filter_image_collection_group(analysis, FIELD='SA101', IMTYPE='Light')
+    assert standard_images.directories == (night_a,)
+
+    image(night_a, 'new_standard.fits', 'Light', 7, FILTER='g', FIELD='SA101')
+    combined = Combine(standard_images).combine_light_or_flat('Light', quite=True)
+
+    assert isinstance(combined, ImageCollectionGroup)
+    master = night_a / 'Master_SA101_g.fits'
+    assert combined[0].files == [standard.name, master.name]
+    assert fits.getval(master, 'NCOMBINE') == 1
+    assert standard_images[0].files == [standard.name]
+    assert analysis[0].files == [other.name]
+    assert set(analysis[1].files) == {standard.name, science.name}
 
 
 def test_average_light_retains_values_and_flux_across_different_skies(tmp_path):
