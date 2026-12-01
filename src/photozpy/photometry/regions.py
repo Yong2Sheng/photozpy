@@ -69,6 +69,16 @@ class PhotometryRegions:
         return self._resolve(self._state["image_path"])
 
     @property
+    def bin_id(self) -> int | None:
+        """Return the filter-scoped light curve bin for a time-series session."""
+        return self._state.get('bin_id')
+
+    @property
+    def filter_name(self) -> str:
+        """Return the filter recorded for the image."""
+        return self._state['filter_name']
+
+    @property
     def records(self) -> list[dict]:
         """Return a copy of source IDs, relative paths, positions and decisions."""
         return deepcopy(self._state["sources"])
@@ -140,6 +150,15 @@ class PhotometryRegions:
                 "Use generate_regions to split science targets into individual files."
             )
         return Path("photometry/regions") / group, stem, filter_name
+
+    @classmethod
+    def _bin_region_paths(cls, root: Path, header: fits.Header, sources: Sources, bin_id: int):
+        directory, stem, _ = cls._output_layout(header, sources)
+        if isinstance(bin_id, bool) or not isinstance(bin_id, int) or bin_id < 0:
+            raise ValueError('bin_id must be a nonnegative integer.')
+        base = root / directory / f'{stem}_bin_{bin_id:06d}'
+        return [base.with_name(f'{base.name}_{suffix}')
+                for suffix in ('aperture.reg', 'background.reg', 'regions.json')]
 
     @classmethod
     def _plan_regions(
@@ -330,6 +349,7 @@ class PhotometryRegions:
         box_size: int = 19,
         max_centroid_shift: float | None = None,
         overwrite: bool = False,
+        bin_id: int | None = None,
     ) -> PhotometryRegions:
         """Centroid sources and write one circle/annulus file pair for an image.
 
@@ -387,14 +407,20 @@ class PhotometryRegions:
         image_relative = image.relative_to(root_path)
         header = fits.getheader(image)
         directory, stem, filter_name = cls._output_layout(header, sources)
-        manifest = directory / f"{stem}_regions.json"
+        aperture_path = directory / f'{stem}_aperture.reg'
+        background_path = directory / f'{stem}_background.reg'
+        manifest = directory / f'{stem}_regions.json'
+        if bin_id is not None:
+            aperture_path, background_path, manifest = cls._bin_region_paths(
+                Path('.'), header, sources, bin_id,
+            )
         state = {
             "version": 1,
             "image_path": image_relative.as_posix(),
             "field_name": sources.source_infos[0].observation_field.field_name,
             "filter_name": filter_name,
-            "aperture_path": (directory / f"{stem}_aperture.reg").as_posix(),
-            "background_path": (directory / f"{stem}_background.reg").as_posix(),
+            "aperture_path": aperture_path.as_posix(),
+            "background_path": background_path.as_posix(),
             "scaling_factors": {
                 "aperture": float(scales[0]),
                 "annulus_inner": float(scales[1]),
@@ -403,6 +429,8 @@ class PhotometryRegions:
             "sources": [],
             "reviewed": False,
         }
+        if bin_id is not None:
+            state['bin_id'] = bin_id
         session = cls(root_path, manifest, state)
         for path in (
             session.aperture_path,

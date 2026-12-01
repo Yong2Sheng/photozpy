@@ -57,7 +57,7 @@ def test_one_selection_supports_independent_source_rules_and_multiple_filters(tm
     first = ImageFileCollection(tmp_path, filenames=['same.fits', 'standard.fits'])
     group = ImageCollectionGroup.from_collections([first, ImageFileCollection(second_dir)])
 
-    plan = LightCurvePlan.plan_light_curve(group, targets=targets)
+    plan = LightCurvePlan.plan_light_curve(group, sources=targets)
     assert isinstance(plan, LightCurvePlan)
 
     assert sorted(plan.exposures['path']) == sorted(str(d / 'same.fits') for d in (tmp_path, second_dir))
@@ -78,7 +78,7 @@ def test_each_filter_keeps_its_own_rule(tmp_path, target, origin):
     target.set_time_binning(TimeBinning.fixed(10 * u.s, origin=origin))
     target.set_time_binning(TimeBinning.fixed(30 * u.s, origin=origin), filter_name='Bessel_V')
 
-    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), targets=target)
+    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), sources=target)
 
     shared = target.get_time_binning()
     assert (shared.mode, shared.width) == ('fixed', 10 * u.s)
@@ -98,7 +98,7 @@ def test_fixed_grid_exact_edges_and_sparse_negative_indices(tmp_path, target, or
         write_exposure(tmp_path / f'{name}.fits', origin + offset * u.s)
     target.set_time_binning(TimeBinning.fixed(10 * u.s, origin=origin))
 
-    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), targets=target)
+    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), sources=target)
 
     assert list(plan.membership['bin_id']) == [-1, 0, 1, 6]
     assert all(plan.membership['crosses_boundary'])
@@ -113,7 +113,7 @@ def test_manual_intervals_keep_gaps_and_roundtrip_times(tmp_path, target, origin
         starts=origin + [20, 5, 0, 40] * u.s,
         ends=origin + [22, 7, 5, 42] * u.s,
     ))
-    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), targets=target)
+    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), sources=target)
     assert list(plan.bins['n_exposures']) == [1, 1, 1, 0]
     assert plan.summary['n_unassigned'][0] == 1
     assert plan.summary['n_empty'][0] == 1
@@ -136,12 +136,12 @@ def test_requires_declared_or_explicit_timescale_and_checks_mjd(tmp_path, target
     write_exposure(tmp_path / 'conflict.fits', origin, **{'MJD-OBS': (origin + 20*u.s).mjd})
     good = ImageFileCollection(tmp_path, filenames=['missing_scale.fits', 'mjd_only.fits'])
     with pytest.raises(ValueError, match='TIMESYS'):
-        LightCurvePlan.plan_light_curve(good, targets=target)
-    plan = LightCurvePlan.plan_light_curve(good, targets=target, default_time_scale='utc')
+        LightCurvePlan.plan_light_curve(good, sources=target)
+    plan = LightCurvePlan.plan_light_curve(good, sources=target, default_time_scale='utc')
     assert all(plan.exposures['midpoint'].isclose(origin, atol=1 * u.us))
     conflict = ImageFileCollection(tmp_path, filenames=['conflict.fits'])
     with pytest.raises(ValueError, match='disagree'):
-        LightCurvePlan.plan_light_curve(conflict, targets=target)
+        LightCurvePlan.plan_light_curve(conflict, sources=target)
 
 
 def test_fixed_durations_are_elapsed_time_across_a_leap_second(tmp_path, target):
@@ -150,7 +150,7 @@ def test_fixed_durations_are_elapsed_time_across_a_leap_second(tmp_path, target)
     write_exposure(tmp_path / 'next.fits', epoch + 2 * u.s)
     target.set_time_binning(TimeBinning.fixed(2 * u.s, origin=epoch))
 
-    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), targets=target)
+    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), sources=target)
 
     assert list(plan.membership['bin_id']) == [0, 1]
     assert plan.exposures['midpoint'][0].isot.startswith('2016-12-31T23:59:60')
@@ -162,7 +162,7 @@ def test_editor_confirms_one_rule_and_reuses_the_same_planner(tmp_path, target, 
     with matplotlib.rc_context({'backend': 'Agg'}):
         write_exposure(tmp_path / 'one.fits', origin + 123.456789 * u.us)
         images = ImageFileCollection(tmp_path)
-        editor = LightCurvePlan.edit_time_binning(images, target=target)
+        editor = LightCurvePlan.edit_time_binning(images, sources=target)
         assert editor.value is None
         assert bytes(editor._image.value).startswith(b'\x89PNG')
         assert editor._image.layout.display != 'none'
@@ -188,7 +188,7 @@ def test_editor_confirms_one_rule_and_reuses_the_same_planner(tmp_path, target, 
         assert editor.value.mode == 'intervals'
         # "Use this rule" stores the rule itself; All filters writes the default.
         assert target.get_time_binning() is editor.value
-        plan = LightCurvePlan.plan_light_curve(images, targets=target)
+        plan = LightCurvePlan.plan_light_curve(images, sources=target)
         assert list(plan.bins['n_exposures']) == [1]
         assert not plan.membership['crosses_boundary'][0]
 
@@ -203,7 +203,7 @@ def test_editor_bin_click_changes_selection_but_exposure_row_does_not(tmp_path, 
     try:
         for i in range(3):
             write_exposure(tmp_path / f'{i}.fits', origin + (20 * i) * u.s)
-        editor = LightCurvePlan.edit_time_binning(ImageFileCollection(tmp_path), target=target)
+        editor = LightCurvePlan.edit_time_binning(ImageFileCollection(tmp_path), sources=target)
         canvas = editor._figure.canvas
         canvas.draw()
 
@@ -236,7 +236,7 @@ def test_widget_mouse_drag_adds_only_selected_exposures(tmp_path, target, origin
     for i in range(5):
         write_exposure(tmp_path / f'{i}.fits', origin + (10 * i) * u.s)
     images = ImageFileCollection(tmp_path)
-    editor = LightCurvePlan.edit_time_binning(images, target=target)
+    editor = LightCurvePlan.edit_time_binning(images, sources=target)
     editor._mode.value = 'intervals'
     canvas = editor._figure.canvas
     canvas.draw()
@@ -250,7 +250,7 @@ def test_widget_mouse_drag_adds_only_selected_exposures(tmp_path, target, origin
     editor._confirm.click()
     target.set_time_binning(editor.value)
 
-    plan = LightCurvePlan.plan_light_curve(images, targets=target)
+    plan = LightCurvePlan.plan_light_curve(images, sources=target)
     assert list(plan.bins['n_exposures']) == [2, 1]
     assert plan.summary['n_unassigned'][0] == 2
 
@@ -261,7 +261,7 @@ def test_editor_imports_browser_intervals_without_live_canvas(tmp_path, target, 
     for i in range(5):
         write_exposure(tmp_path / f'{i}.fits', origin + (10 * i) * u.s)
     images = ImageFileCollection(tmp_path)
-    editor = LightCurvePlan.edit_time_binning(images, target=target)
+    editor = LightCurvePlan.edit_time_binning(images, sources=target)
     editor._mode.value = 'intervals'
     assert editor._browser_brush.layout.display != 'none'
     assert editor._brush_upload.layout.display != 'none'
@@ -283,7 +283,7 @@ def test_editor_imports_browser_intervals_without_live_canvas(tmp_path, target, 
     editor._confirm.click()
     target.set_time_binning(editor.value)
 
-    plan = LightCurvePlan.plan_light_curve(images, targets=target)
+    plan = LightCurvePlan.plan_light_curve(images, sources=target)
     assert list(plan.bins['n_exposures']) == [2, 1]
     assert plan.summary['n_unassigned'][0] == 2
 
@@ -298,14 +298,14 @@ def test_plan_class_is_the_only_public_entry_point(tmp_path, target, origin):
 
     with matplotlib.rc_context({'backend': 'Agg'}):
         write_exposure(tmp_path / 'one.fits', origin)
-        plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), targets=target)
+        plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), sources=target)
         assert len(plan.preview().axes) == len(plan.summary) == 1
 
 
 def test_fit_width_fills_the_cell_without_a_scrollbar(tmp_path, target, origin):
     pytest.importorskip('ipywidgets')
     write_exposure(tmp_path / 'one.fits', origin)
-    editor = LightCurvePlan.edit_time_binning(ImageFileCollection(tmp_path), target=target)
+    editor = LightCurvePlan.edit_time_binning(ImageFileCollection(tmp_path), sources=target)
 
     assert editor._chart_width.value == 'fit'
     assert editor._chart.layout.width == '100%'
@@ -321,7 +321,7 @@ def test_fit_width_fills_the_cell_without_a_scrollbar(tmp_path, target, origin):
 def test_manual_intervals_show_a_crosshair_cursor(tmp_path, target, origin):
     pytest.importorskip('ipywidgets')
     write_exposure(tmp_path / 'one.fits', origin)
-    editor = LightCurvePlan.edit_time_binning(ImageFileCollection(tmp_path), target=target)
+    editor = LightCurvePlan.edit_time_binning(ImageFileCollection(tmp_path), sources=target)
 
     assert 'crosshair' in editor.widget.children[0].value
     assert not editor._brush_cursor
@@ -336,7 +336,7 @@ def test_filter_selector_writes_a_per_filter_override(tmp_path, target, origin):
     pytest.importorskip('ipywidgets')
     write_exposure(tmp_path / 'r.fits', origin + 5 * u.s, band='Bessel_R')
     write_exposure(tmp_path / 'v.fits', origin + 5 * u.s, band='Bessel_V')
-    editor = LightCurvePlan.edit_time_binning(ImageFileCollection(tmp_path), target=target)
+    editor = LightCurvePlan.edit_time_binning(ImageFileCollection(tmp_path), sources=target)
 
     editor._filter.value = 'Bessel_V'
     editor._mode.value = 'fixed'

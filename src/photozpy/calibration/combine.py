@@ -327,6 +327,18 @@ class Combine:
         if not np.isfinite(low) or not np.isfinite(high) or low <= 0 or high <= 0:
             raise ValueError('Sigma-clipping thresholds must be positive and finite.')
 
+    @classmethod
+    def _write_light_bin(
+        cls, members: list[Path], destination: Path, *, field: str, band: str, overwrite: bool,
+    ) -> None:
+        """Average an explicit, already validated bin across directory boundaries."""
+        first = members[0]
+        anchor = ImageFileCollection(first.parent, filenames=[first.name])
+        cls(anchor)._execute(
+            [(anchor, members, destination, field, band)], 'Light', 5, 5,
+            scale_function=None, quite=True, overwrite=overwrite, method='average', discard_fwhm=True,
+        )
+
     @staticmethod
     def _validate_inputs(image_paths: list[Path]) -> None:
         """Check geometry, units, and consistent prior calibration states."""
@@ -426,6 +438,7 @@ class Combine:
         quite: bool,
         overwrite: bool | None,
         method: str = 'sigma clip',
+        discard_fwhm: bool = False,
     ) -> ImageInput:
         """Report exact inputs, run the selected recipe, and publish masters.
 
@@ -517,6 +530,9 @@ class Combine:
                 combined.meta['FILTER'] = filter_name
             if field_name is not None:
                 combined.meta['FIELD'] = field_name
+            if discard_fwhm:
+                for card in ('FWHM', 'FWHMSTD', 'FWHMN', 'FWHMMET'):
+                    combined.meta.pop(card, None)
 
             if image_number > 1 and image_type in ('Flat', 'Light'):
                 combined.data = combined.data.astype(np.float32)

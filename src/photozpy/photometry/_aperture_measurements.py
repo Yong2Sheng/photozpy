@@ -77,6 +77,7 @@ def run_aperture_photometry(
     hdu: int,
     require_review: bool,
     background_options: LocalBackgroundOptions | None = None,
+    time_series: bool = False,
 ) -> QTable:
     """Run the old measurement sequence with the new reviewed-file associations.
 
@@ -133,7 +134,7 @@ def run_aperture_photometry(
     }
     measurements: list[dict] = []
     diagnostics = {}
-    seen: set[tuple[str, str, str]] = set()
+    seen = set()
     attempted: dict[tuple[str, str], list[dict]] = {}
     # Reuse data/header/mask for the same frame even when role-specific region
     # files are separate. Release it when changing images to bound memory use.
@@ -142,6 +143,8 @@ def run_aperture_photometry(
     for supplied in sessions:
         # Refresh only this known session's records, not the image directory.
         session = PhotometryRegions.load(supplied.root, supplied.manifest_path)
+        if time_series and session.bin_id is None:
+            raise ValueError('Time-series photometry requires regions with a bin ID.')
         if session.image_path not in selected_images:
             raise ValueError(
                 f"Region image is not in the supplied image collection: {session.image_path}"
@@ -176,7 +179,8 @@ def run_aperture_photometry(
             )
         gain_value = float(header["GAIN"])
         read_noise = float(header["RDNOISE"])
-        n_com = float(header["NCOMBINE"])
+        single_light = time_series and header.get('IMTYPE') == 'Light'
+        n_com = 1.0 if single_light else float(header['NCOMBINE'])
         if (
             not np.all(np.isfinite([gain_value, read_noise, n_com]))
             or gain_value <= 0
@@ -196,9 +200,9 @@ def run_aperture_photometry(
             )
             if (
                 header.get("FIELD") != info.observation_field.field_name
-                or header.get("IMTYPE") != "Master Light"
+                or (header.get('IMTYPE') != 'Master Light' and not single_light)
             ):
-                raise ValueError("Region source must match a Master Light FIELD.")
+                raise ValueError("Region source must match the selected photometry image FIELD and IMTYPE.")
             filter_name = info.observation_field.telescope.resolve_filter_alias(
                 str(header["FILTER"])
             )
@@ -208,6 +212,8 @@ def run_aperture_photometry(
                 )
             identity = (record["field_name"], record["source_id"])
             key = (*identity, filter_name)
+            if time_series:
+                key = (*key, session.bin_id)
             if key in seen:
                 raise ValueError(f"Duplicate source/filter measurement: {key!r}.")
             seen.add(key)
@@ -263,7 +269,10 @@ def run_aperture_photometry(
                 "reason": "Rejected during region review.",
             }
             measurements.append(row)
-            attempted.setdefault(identity, []).append(row)
+            if time_series:
+                row['bin_id'] = session.bin_id
+            else:
+                attempted.setdefault(identity, []).append(row)
             if not record["accepted"]:
                 continue
             pair = pairs[record["source_id"]]

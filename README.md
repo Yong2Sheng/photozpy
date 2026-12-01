@@ -252,22 +252,22 @@ from astropy.time import Time
 from photozpy.light_curve import LightCurvePlan, TimeBinning
 
 # reviewed_images is the selected exposure collection from your workflow.
-# targets is a Sources selection containing the variable sources to plan.
-plan = LightCurvePlan.plan_light_curve(reviewed_images, targets=targets)
+# sources is a Sources selection containing the variable sources to plan.
+plan = LightCurvePlan.plan_light_curve(reviewed_images, sources=sources)
 display(plan.summary, plan.groups, plan.preview())
 
-one_target = targets[0]
+one_source = sources[0]
 origin = Time("2026-10-01T00:00:00", format="isot", scale="utc")
-one_target.set_time_binning(TimeBinning.fixed(1 * u.hour, origin=origin))
-plan = LightCurvePlan.plan_light_curve(reviewed_images, targets=targets)
+one_source.set_time_binning(TimeBinning.fixed(1 * u.hour, origin=origin))
+plan = LightCurvePlan.plan_light_curve(reviewed_images, sources=sources)
 display(plan.summary, plan.groups, plan.preview())
 
 # An alternative with different widths and gaps between the windows.
-one_target.set_time_binning(TimeBinning.intervals(
+one_source.set_time_binning(TimeBinning.intervals(
     starts=origin + [10, 80] * u.min,
     ends=origin + [45, 100] * u.min,
 ))
-plan = LightCurvePlan.plan_light_curve(reviewed_images, targets=targets)
+plan = LightCurvePlan.plan_light_curve(reviewed_images, sources=sources)
 display(plan.summary, plan.groups, plan.preview())
 ```
 
@@ -300,11 +300,11 @@ doesn't respond to dragging, select **Use browser timeline**. Draw all your bins
 before clicking **Use this rule**.
 
 ```python
-editor = LightCurvePlan.edit_time_binning(reviewed_images, target=one_target)
+editor = LightCurvePlan.edit_time_binning(reviewed_images, sources=one_source)
 display(editor.widget)
 ```
 
-Clicking **Use this rule** stores the rule on the target: the shared default
+Clicking **Use this rule** stores the rule on the source: the shared default
 while **Filter** is *All filters (linked)*, otherwise an override for that
 filter only. **Apply to other filters** copies the current rule to every filter
 and clears the per-filter overrides. Rerun the planner in a new cell to see the
@@ -312,6 +312,26 @@ new windows. Use
 `plan.write(output_directory)` to save the plan tables as ECSV in a new
 directory. The tables include the input file paths. Reload them with
 `LightCurvePlan.read(output_directory)` from `photozpy.light_curve`.
+
+Use the plan to prepare science images and measure the occupied bins:
+
+```python
+bin_images = plan.prepare_bin_images(sources, root=analysis_dir)
+# Run plate solving and FWHM measurement on bin_images before generating regions.
+# Select Light for original single exposures and Master Light for bin stacks.
+bin_regions = plan.prepare_photometry(sources, root=analysis_dir)
+bin_regions.review()
+curve = plan.measure_photometry(sources, bin_regions)
+display(curve[["source_id", "filter", "bin_id", "time", "magnitude", "magnitude_error"]])
+```
+
+Single-exposure bins return the original FITS. Multi-exposure bins write an
+average stack using frames registered to the same field reference. A stack
+needs its own FWHM. The photometry table uses the per-filter `MAGZP` and `MAGSYS`
+already saved in the FITS headers. Each field and filter needs a common zero
+point, magnitude system and exposure time because the instrumental magnitudes
+use net counts. Error bars use the source measurement error, and the table
+retains upper-limit and rejection flags.
 
 ## Testing
 

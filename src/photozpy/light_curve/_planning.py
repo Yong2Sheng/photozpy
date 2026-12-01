@@ -20,6 +20,7 @@ from ..sources import Sources
 from ._binning import TimeBinning
 
 if TYPE_CHECKING:
+    from ..photometry.regions import PhotometryRegionCollection
     from ._preview import TimeBinningEditor
 
 
@@ -46,32 +47,68 @@ class LightCurvePlan:
 
     @classmethod
     def plan_light_curve(
-        cls, images: ImageInput, *, targets: Sources, default_time_scale: str | None = None,
+        cls, images: ImageInput, *, sources: Sources, default_time_scale: str | None = None,
     ) -> LightCurvePlan:
-        """Build a plan from the selected exposures and each target's binning rule.
+        """Build a plan from the selected exposures and each source's binning rule.
 
         Use FITS headers to identify candidate Light exposures by field and filter.
         DATE-OBS and MJD-OBS are exposure start times. Supply
         ``default_time_scale`` if the time scale is known and TIMESYS is absent.
         """
-        exposures = _read_exposures(images, targets, default_time_scale)
-        return _build_plan(exposures, targets, plan_type=cls)
+        exposures = _read_exposures(images, sources, default_time_scale)
+        return _build_plan(exposures, sources, plan_type=cls)
 
     @classmethod
     def edit_time_binning(
-        cls, images: ImageInput, *, target: Sources, default_time_scale: str | None = None,
+        cls, images: ImageInput, *, sources: Sources, default_time_scale: str | None = None,
     ) -> TimeBinningEditor:
         """Open the notebook editor for one source's binning rule.
 
-        Display ``editor.widget`` and click **Use this rule** before reading
-        ``editor.value``, then store that rule with ``target.set_time_binning``.
+        Display ``editor.widget`` and click **Use this rule** to store the rule
+        on the source, using the filter selection shown in the editor.
         The editor previews rules with this same class, so a confirmed rule and
         the final plan cannot diverge. If the canvas cannot load, manual mode
         can brush the exposures offline and import all intervals in one batch.
         """
         from ._preview import TimeBinningEditor
 
-        return TimeBinningEditor(images, target, default_time_scale)
+        return TimeBinningEditor(images, sources, default_time_scale)
+
+    def prepare_bin_images(
+        self, sources: Sources, *, root: str | Path, overwrite: bool = False,
+    ) -> ImageInput:
+        """Select original single exposures and average multi-frame bins.
+
+        Multi-frame bins require a common registered field grid. The returned
+        collection is ready for separate plate solving and FWHM measurement.
+        """
+        from ._measurements import prepare_bin_images
+
+        return prepare_bin_images(self, sources, root=Path(root), overwrite=overwrite)
+
+    def prepare_photometry(
+        self, sources: Sources, *, root: str | Path, overwrite: bool = False,
+    ) -> PhotometryRegionCollection:
+        """Generate reviewable regions after the bin images have WCS and FWHM.
+
+        Use the original exposure for each single-frame bin and the product
+        of ``prepare_bin_images`` for each multi-frame bin.
+        """
+        from ._measurements import prepare_photometry
+
+        return prepare_photometry(self, sources, root=Path(root), overwrite=overwrite)
+
+    def measure_photometry(
+        self, sources: Sources, regions: PhotometryRegionCollection, *, require_review: bool = True,
+    ) -> QTable:
+        """Return one timestamped measurement per occupied bin using FITS zero points.
+
+        The reported error is the instrumental measurement error. Upper limits
+        and rejected measurements retain their flags and status.
+        """
+        from ._measurements import measure_photometry
+
+        return measure_photometry(self, sources, regions, require_review=require_review)
 
     def write(self, directory: str | Path) -> None:
         """Write all tables to a new directory as precision-preserving ECSV."""
@@ -107,7 +144,7 @@ class LightCurvePlan:
         return cls(**tables)
 
     def preview(self):
-        """Return a Matplotlib figure with exposure and bin timelines per target."""
+        """Return a Matplotlib figure with exposure and bin timelines per source."""
         from ._preview import _figure
 
         return _figure(self)
@@ -155,16 +192,16 @@ def _observation_start(header: fits.Header, path: Path, fallback: str | None) ->
     return start
 
 
-def _read_exposures(images: ImageInput, targets: Sources, fallback: str | None) -> list[_Exposure]:
-    if not isinstance(targets, Sources) or not len(targets):
-        raise ValueError('A non-empty Sources collection is required for targets.')
+def _read_exposures(images: ImageInput, sources: Sources, fallback: str | None) -> list[_Exposure]:
+    if not isinstance(sources, Sources) or not len(sources):
+        raise ValueError('A non-empty Sources collection is required.')
     if fallback is not None:
         if not isinstance(fallback, str) or fallback.strip().lower() not in set(Time.SCALES) - {'local'}:
             raise ValueError('default_time_scale must be a supported Astropy time scale or None.')
         fallback = fallback.strip().lower()
 
     telescopes = {}
-    for info in targets.source_infos:
+    for info in sources.source_infos:
         field = info.observation_field
         if telescopes.setdefault(field.field_name, field.telescope) is not field.telescope:
             raise ValueError(f'FIELD={field.field_name!r} has conflicting Telescope instances.')
@@ -261,7 +298,7 @@ def _table(rows: list[tuple], schema: dict) -> QTable:
 
 
 def _build_plan(
-    exposures: list[_Exposure], targets: Sources, override: TimeBinning | None = None,
+    exposures: list[_Exposure], sources: Sources, override: TimeBinning | None = None,
     *, override_filter: str | None = None, plan_type: type[LightCurvePlan] = LightCurvePlan,
 ) -> LightCurvePlan:
     ids_by_band = {}
@@ -269,8 +306,8 @@ def _build_plan(
         ids_by_band.setdefault((item.field, item.band), []).append(index)
     default = TimeBinning.per_exposure()
     membership_rows, bin_rows, group_rows, summary_rows = [], [], [], []
-    for target in targets:
-        info = target.source_info
+    for source in sources:
+        info = source.source_info
         key = (info.observation_field.field_name, info.source_name)
         field_name = key[0]
         # Each filter keeps its own rule and its own window numbering.
@@ -281,7 +318,7 @@ def _build_plan(
             if override is not None and (override_filter is None or override_filter == band):
                 spec = override
             else:
-                spec = target.get_time_binning(filter_name=band) or default
+                spec = source.get_time_binning(filter_name=band) or default
             modes.add(spec.mode)
             windows, assignments, window_count = _assign(indices, exposures, spec)
             members = {}

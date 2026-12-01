@@ -26,7 +26,7 @@ def _selected(table, field: str, source: str):
     return table[(table['field_name'] == field) & (table['source_name'] == source)]
 
 
-def _plot_target(ax, plan: LightCurvePlan, field: str, source: str, origin: Time) -> None:
+def _plot_sources(ax, plan: LightCurvePlan, field: str, source: str, origin: Time) -> None:
     from matplotlib.ticker import FuncFormatter, MaxNLocator
 
     exposure_rows = plan.exposures[plan.exposures['field_name'] == field]
@@ -52,7 +52,7 @@ def _plot_target(ax, plan: LightCurvePlan, field: str, source: str, origin: Time
 
 
 def _figure(plan: LightCurvePlan):
-    """Return a Matplotlib figure with exposure and bin timelines per target."""
+    """Return a Matplotlib figure with exposure and bin timelines per source."""
     from matplotlib import pyplot as plt
 
     if not isinstance(plan, LightCurvePlan):
@@ -64,7 +64,7 @@ def _figure(plan: LightCurvePlan):
     for axis, row in zip(axes[:, 0], rows):
         field, source = row['field_name'], row['source_name']
         origin = plan.exposures['midpoint'][plan.exposures['field_name'] == field][0]
-        _plot_target(axis, plan, field, source, origin)
+        _plot_sources(axis, plan, field, source, origin)
     return figure
 
 
@@ -189,7 +189,7 @@ def _plot_editor_timeline(ax, plan, origin, selected, *, valid, manual, bands=No
 class TimeBinningEditor:
     """Live notebook controls. ``value`` holds the last confirmed rule."""
 
-    def __init__(self, images: ImageInput, target: Sources, default_time_scale: str | None):
+    def __init__(self, images: ImageInput, sources: Sources, default_time_scale: str | None):
         from ipywidgets import Button, Checkbox, Dropdown, FileUpload, FloatText, HBox, HTML, Image
         from ipywidgets import Layout, Text, Textarea, VBox
         from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -202,25 +202,25 @@ class TimeBinningEditor:
                 raise
             Canvas = None
 
-        if not isinstance(target, Sources) or len(target) != 1:
+        if not isinstance(sources, Sources) or len(sources) != 1:
             raise ValueError('The editor requires a single-source Sources selection.')
         self.value: TimeBinning | None = None
-        self._target = target
-        self._exposures = _read_exposures(images, target, default_time_scale)
+        self._sources = sources
+        self._exposures = _read_exposures(images, sources, default_time_scale)
         self._origin = self._exposures[0].midpoint
         order = {name: i for i, name in enumerate(
-            target.source_info.observation_field.telescope.filters())}
+            sources.source_info.observation_field.telescope.filters())}
         self._bands = sorted({item.band for item in self._exposures},
                              key=lambda name: (order.get(name, len(order)), name))
         self._brush_midpoints = [float((item.midpoint - self._origin).sec) for item in self._exposures]
-        info = target.source_info
+        info = sources.source_info
         self._brush_id = exposure_fingerprint(
             info.observation_field.field_name, info.source_name, _timestamp(self._origin),
             self._brush_midpoints,
         )
         self._brush_seed = None
         self._span = None
-        spec = target.get_time_binning() or TimeBinning.per_exposure()
+        spec = sources.get_time_binning() or TimeBinning.per_exposure()
         self._mode = Dropdown(options=[('Per exposure', 'per_exposure'), ('Fixed duration', 'fixed'),
                                        ('Manual intervals', 'intervals')], value=spec.mode, description='Binning')
         self._height = Dropdown(options=[('Compact', 1.85), ('Tall', 2.85)], description='Chart height')
@@ -455,7 +455,7 @@ class TimeBinningEditor:
             self._browser_brush.value = brush_frame(self._brush_midpoints, self._brush_id, intervals)
             self._brush_seed = self._intervals.value
         try:
-            plan = _build_plan(self._exposures, self._target, self._rule(),
+            plan = _build_plan(self._exposures, self._sources, self._rule(),
                                override_filter=self._filter.value)
             row = plan.summary[0]
             self._message.value = (
@@ -466,7 +466,7 @@ class TimeBinningEditor:
             self._confirm.disabled = False
         except ValueError as exc:
             # A blank manual editor still needs an exposure timeline to start from.
-            plan = _build_plan(self._exposures, self._target, TimeBinning.per_exposure())
+            plan = _build_plan(self._exposures, self._sources, TimeBinning.per_exposure())
             if mode == 'intervals' and not self._intervals.value.strip():
                 hint = ('Draw bins above, download the intervals, then import them together.' if fallback_brush
                         else 'Drag in the upper blue lane to start.')
@@ -534,23 +534,23 @@ class TimeBinningEditor:
 
     def _confirm_rule(self, _button) -> None:
         self.value = self._rule()
-        self._target.set_time_binning(self.value, filter_name=self._filter.value)
+        self._sources.set_time_binning(self.value, filter_name=self._filter.value)
         self._message.value += ' · Rule confirmed.'
         self._refresh()
 
     def _apply_to_others(self, _button) -> None:
         rule = self._rule()
-        self._target.set_time_binning(rule)
+        self._sources.set_time_binning(rule)
         for band in self._bands:
-            self._target.set_time_binning(None, filter_name=band)
+            self._sources.set_time_binning(None, filter_name=band)
         self.value = rule
         self._message.value += ' · Applied to every filter.'
         self._refresh()
 
     def _load_filter(self, _change=None) -> None:
         band = self._filter.value
-        stored = (self._target.get_time_binning(filter_name=band)
-                  if band is not None else self._target.get_time_binning())
+        stored = (self._sources.get_time_binning(filter_name=band)
+                  if band is not None else self._sources.get_time_binning())
         spec = stored or TimeBinning.per_exposure()
         self._loading = True
         try:
