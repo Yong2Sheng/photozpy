@@ -9,6 +9,7 @@ from ccdproc import ImageFileCollection
 import numpy as np
 import pytest
 
+from photozpy.calibration._calibration_io import rebuild, refresh, select
 from photozpy.photometry.photometry import Photometry
 from photozpy.light_curve import LightCurvePlan, TimeBinning
 from photozpy.photometry.regions import PhotometryRegions, PhotometryRegionCollection
@@ -109,8 +110,13 @@ def test_light_curve_measures_single_and_stacked_bins_using_fits_zero_point(tmp_
     )
     bin_images = plan.prepare_bin_images(target, root=tmp_path)
     masters = list((tmp_path / 'light_curve').glob('*.fits'))
-    assert len(bin_images.files) == 2
     assert len(masters) == 1
+    assert len(bin_images.files) == 2
+    # Plate solving and FWHM refresh and filter the same collection, then rebuild it.
+    for images in (bin_images, rebuild(bin_images)):
+        refresh(images)
+        assert select(images, IMTYPE='Light') == [exposures[-1]]
+        assert select(images, IMTYPE='Master Light') == masters
     assert fits.getval(masters[0], 'NCOMBINE') == 2
     assert 'NCOMBINE' not in fits.getheader(exposures[-1])
     with pytest.raises(ValueError, match='measure FWHM'):

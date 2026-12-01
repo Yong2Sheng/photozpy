@@ -111,7 +111,9 @@ def prepare_bin_images(plan: LightCurvePlan, sources: Sources, *, root: Path, ov
     for key, members in stacks.items():
         field, _, band, _ = key
         Combine._write_light_bin(members, images[key], field=field, band=band, overwrite=overwrite)
-    return ImageFileCollection(root, filenames=[str(path) for path in dict.fromkeys(images.values())])
+    # With a location, CCDProc strips paths to basenames in its filter summary.
+    # Keep full filenames so a collection can span exposure and stack directories.
+    return ImageFileCollection(filenames=[str(path) for path in dict.fromkeys(images.values())])
 
 
 def prepare_photometry(plan: LightCurvePlan, sources: Sources, *, root: Path, overwrite: bool):
@@ -175,7 +177,7 @@ def measure_photometry(plan: LightCurvePlan, sources: Sources, regions: Photomet
         raise ValueError('Region collection does not cover all occupied bins in the plan.')
 
     filenames = [str(path) for path in dict.fromkeys(paths_by_bin.values())]
-    images = ImageFileCollection(root, filenames=filenames)
+    images = ImageFileCollection(filenames=filenames)
     table = run_aperture_photometry(
         Photometry(images), sources, regions, bkg_clip_sigma=3,
         src_detection_sigma=3, hdu=0, require_review=require_review, time_series=True,
