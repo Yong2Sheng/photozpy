@@ -8,6 +8,7 @@ to target instrumental magnitudes with unchanged instrumental errors.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 import logging
 from pathlib import Path
@@ -23,11 +24,76 @@ from .filter_magnitude import FilterMagnitude, MagnitudeSystem, UPPER_LIMIT_ERRO
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
+    from ..calibration._calibration_io import ImageInput
     from ..telescope import Telescope
     from .sources import Sources
 
 
 logger = logging.getLogger(__name__)
+
+
+def save_zero_point_to(
+    result: _ZeroPointStatistics,
+    images: str | Path | Iterable[str | Path] | ImageInput,
+    *,
+    overwrite: bool,
+) -> tuple[Path, ...]:
+    """Validate header updates before publishing each working FITS in place."""
+    from astropy.io import fits
+    from ccdproc import ImageFileCollection
+
+    from ..calibration._calibration_io import children, paths
+    from ..collections import ImageCollectionGroup
+    from ..fits_utilities import update_fits_header
+
+    collection_input = isinstance(images, (ImageFileCollection, ImageCollectionGroup))
+    if collection_input:
+        collections = children(images)
+        if any(collection.ext != 0 for collection in collections):
+            raise ValueError("Saving zero points requires collection ext=0.")
+        candidates = [path for collection in collections for path in paths(collection)]
+    else:
+        explicit = (images,) if isinstance(images, (str, Path)) else images
+        candidates = [Path(path).expanduser().resolve() for path in explicit]
+
+    by_filter = result.summary.set_index("filter")
+    standard_fields = result.details.loc[result.details["used"]].groupby("filter")["field"]
+    updates = {}
+    for path in dict.fromkeys(candidates):
+        header = fits.getheader(path, ext=0)
+        if str(header.get("IMTYPE", "")).strip().lower() not in ("light", "master light"):
+            if collection_input:
+                continue
+            raise ValueError(f"{path.name}: expected IMTYPE Light or Master Light.")
+        try:
+            band = result.telescope.resolve_filter_alias(str(header["FILTER"]))
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"{path.name}: missing or unsupported FILTER.") from exc
+        if band not in by_filter.index or not np.isfinite(by_filter.at[band, "zero_point"]):
+            raise ValueError(f"{path.name}: no usable zero point for {band!r}.")
+
+        row = by_filter.loc[band]
+        fields = ", ".join(dict.fromkeys(standard_fields.get_group(band)))
+        cards = {
+            "MAGZP": (float(row.zero_point), "Additive photometric zero point [mag]"),
+            "MAGSYS": (result.magnitude_system, "Photometric magnitude system"),
+            "ZPSCAT": (float(row.scatter), "Standard-star scatter [mag]"),
+            "ZPNSTAR": (int(row.n_used), "Number of standards used"),
+            "ZPFIELD": (fields, "Field(s) of standards used"),
+        }
+        # Validate all new values before any write, including FITS ASCII limits.
+        for key, (value, comment) in cards.items():
+            fits.Card(key, value, comment)
+            if key in header and header[key] != value and not overwrite:
+                raise ValueError(f"{path.name}: {key} conflicts; pass overwrite=True to replace it.")
+        updates[path] = {key: card for key, card in cards.items() if header.get(key) != card[0]}
+
+    if not updates:
+        raise ValueError("No Light or Master Light FITS files selected for zero-point writing.")
+    for path, cards in updates.items():
+        if cards:
+            update_fits_header(path, cards, overwrite=True)
+    return tuple(updates)
 
 
 @dataclass(frozen=True)

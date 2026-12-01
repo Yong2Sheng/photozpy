@@ -4,12 +4,15 @@ from dataclasses import replace
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
+from astropy.io import fits
+from ccdproc import ImageFileCollection
 import matplotlib
 import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
 
+from photozpy.collections import ImageCollectionGroup
 from photozpy.sources import FilterMagnitude, ObservationField, SourceInfo, Sources
 from photozpy.telescope import SARA_CT, SARA_RM
 
@@ -76,6 +79,75 @@ def make_sources(offsets, *, same_field=False, system="AB"):
     )
     targets.set_magnitudes(kind="instrumental", magnitudes=measurement([-8, -7]))
     return standards, targets
+
+
+@pytest.mark.parametrize("input_kind", ["file", "list", "collection", "group"])
+def test_save_zero_point_to_preserves_data_and_matches_filter(tmp_path, input_kind):
+    standards, _ = make_sources([24.0, 26.0], system="Vega")
+    for single, offset in zip(standards, (24.0, 26.0)):
+        single.set_magnitudes(
+            kind="reference",
+            magnitudes=measurement([offset - 10, offset - 8], system="Vega"),
+        )
+    standards.calculate_zero_points()
+    image_paths = []
+    pixels = np.arange(4).reshape(2, 2)
+    for filename, band, image_type in (
+        ("master.fits", "SDSS g", "Master Light"),
+        ("light.fits", "SDSS r", "Light"),
+        ("bias.fits", "", "Bias"),
+    ):
+        path = tmp_path / filename
+        fits.HDUList([
+            fits.PrimaryHDU(pixels, header=fits.Header({"FILTER": band, "IMTYPE": image_type})),
+            fits.ImageHDU(pixels + 1, name="MASK"),
+        ]).writeto(path)
+        image_paths.append(path)
+
+    master, light, bias = image_paths
+    collection = ImageFileCollection(location=tmp_path, filenames=[p.name for p in image_paths])
+    inputs = {
+        "file": master,
+        "list": [master, light, master],
+        "collection": collection,
+        "group": ImageCollectionGroup.from_collections([collection]),
+    }
+    updated = standards.save_zero_point_to(inputs[input_kind])
+    assert updated == ((master,) if input_kind == "file" else (master, light))
+    for path in updated:
+        with fits.open(path) as hdul:
+            assert hdul[0].header["MAGZP"] == (25.0 if path == master else 26.0)
+            assert hdul[0].header["MAGSYS"] == "Vega"
+            assert hdul[0].header["ZPSCAT"] == 1.0
+            assert hdul[0].header["ZPNSTAR"] == 2
+            assert hdul[0].header["ZPFIELD"] == "standards"
+            np.testing.assert_array_equal(hdul[0].data, pixels)
+            np.testing.assert_array_equal(hdul["MASK"].data, pixels + 1)
+    assert "MAGZP" not in fits.getheader(bias)
+    assert standards.save_zero_point_to(inputs[input_kind]) == updated
+
+
+def test_save_zero_point_to_validates_entire_batch_before_writing(tmp_path):
+    standards, _ = make_sources([25.0])
+    standards.calculate_zero_points()
+    first, conflict, unavailable = (tmp_path / name for name in (
+        "first.fits", "conflict.fits", "unavailable.fits",
+    ))
+    for path, band in ((first, "SDSS g"), (conflict, "SDSS r"), (unavailable, "SDSS z")):
+        header = fits.Header({"IMTYPE": "Light", "FILTER": band})
+        if path == conflict:
+            header["MAGZP"] = 99.0
+        fits.PrimaryHDU(header=header).writeto(path)
+
+    with pytest.raises(ValueError, match="MAGZP conflicts"):
+        standards.save_zero_point_to([first, conflict])
+    with pytest.raises(ValueError, match="no usable zero point"):
+        standards.save_zero_point_to([first, unavailable])
+    assert "MAGZP" not in fits.getheader(first)
+    assert fits.getval(conflict, "MAGZP") == 99.0
+
+    standards.save_zero_point_to([first, conflict], overwrite=True)
+    assert fits.getval(first, "MAGZP") == fits.getval(conflict, "MAGZP") == 25.0
 
 
 def test_legacy_single_pass_zscore_mean_and_population_scatter():

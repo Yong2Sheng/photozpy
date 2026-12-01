@@ -230,6 +230,89 @@ Run the notebook cells in order, completing the interactive reviews when
 prompted. Additional tutorials and module notes are under
 [`docs/tutorials/`](docs/tutorials/).
 
+## Light curve binning
+
+`LightCurvePlan` is the only public entry point: `LightCurvePlan.plan_light_curve`
+builds the plan, `LightCurvePlan.edit_time_binning` opens the interactive rule
+editor, `plan.preview()` draws the timelines, and `plan.write` /
+`LightCurvePlan.read` round-trip the tables. Pass it the quality-reviewed
+individual exposures before stacking. It accepts an `ImageFileCollection` or
+`ImageCollectionGroup` and uses `ObservationField` to match FITS `FIELD` to each
+requested source. The rule belongs to the source in `Sources` and can be set
+whenever convenient. With no rule configured, each exposure makes its own bin.
+One rule covers every filter; override a single filter with
+`set_time_binning(rule, filter_name="Bessel_V")`. Bins and memberships carry a
+`filter` column and bin numbers restart at zero inside each filter, so a plan
+keeps one independent window series per band.
+
+```python
+import astropy.units as u
+from astropy.time import Time
+
+from photozpy.light_curve import LightCurvePlan, TimeBinning
+
+# reviewed_images is the selected exposure collection from your workflow.
+# targets is a Sources selection containing the variable sources to plan.
+plan = LightCurvePlan.plan_light_curve(reviewed_images, targets=targets)
+display(plan.summary, plan.groups, plan.preview())
+
+one_target = targets[0]
+origin = Time("2026-10-01T00:00:00", format="isot", scale="utc")
+one_target.set_time_binning(TimeBinning.fixed(1 * u.hour, origin=origin))
+plan = LightCurvePlan.plan_light_curve(reviewed_images, targets=targets)
+display(plan.summary, plan.groups, plan.preview())
+
+# An alternative with different widths and gaps between the windows.
+one_target.set_time_binning(TimeBinning.intervals(
+    starts=origin + [10, 80] * u.min,
+    ends=origin + [45, 100] * u.min,
+))
+plan = LightCurvePlan.plan_light_curve(reviewed_images, targets=targets)
+display(plan.summary, plan.groups, plan.preview())
+```
+
+Fixed widths are elapsed time. Fixed and manual windows include the start
+and exclude the end. Assignment uses `DATE-OBS` or `MJD-OBS`, interpreted as
+the exposure start, plus half of `EXPTIME`. If `TIMESYS` is absent and the
+time scale is known, pass `default_time_scale="utc"` or the applicable scale.
+`membership` flags shutter intervals that cross their assigned bin boundaries.
+Explicit gaps leave exposures unassigned. `groups` reports the exposure count,
+observed span, and spacing between exposure-time-weighted midpoints per filter.
+The planner reads FITS headers and produces a plan for later stacking and photometry.
+
+To try different rules interactively in Jupyter, display the editor for one
+source. In **Manual intervals**, drag a box along the **Exposures** row and
+release to add the interval, or enter UTC boundaries directly. Click a bar in
+the lower row to inspect its bin. **Chart width** defaults to **Fit notebook**,
+which drops the horizontal scrollbar; pick a pixel width for an exact size. The
+Matplotlib canvas cannot be stretched with CSS without moving every drag by the
+same factor, so in fit mode drag its bottom-right corner to set the exact cell
+width. **Chart height** controls the height of the Matplotlib chart. In
+**Manual intervals** the chart switches to a crosshair cursor so dense
+exposures stay easy to aim at.
+The editor enables plot interaction
+automatically when `ipympl` is installed in the notebook environment.
+The editor shows a static preview while the canvas initializes. If the browser
+cannot load the canvas, **Manual intervals** opens an alternate timeline that
+still supports dragging across the exposure marks. If the canvas appears but
+doesn't respond to dragging, select **Use browser timeline**. Draw all your bins, click
+**Download intervals** once, then use **Import intervals** to load them together
+before clicking **Use this rule**.
+
+```python
+editor = LightCurvePlan.edit_time_binning(reviewed_images, target=one_target)
+display(editor.widget)
+```
+
+Clicking **Use this rule** stores the rule on the target: the shared default
+while **Filter** is *All filters (linked)*, otherwise an override for that
+filter only. **Apply to other filters** copies the current rule to every filter
+and clears the per-filter overrides. Rerun the planner in a new cell to see the
+new windows. Use
+`plan.write(output_directory)` to save the plan tables as ECSV in a new
+directory. The tables include the input file paths. Reload them with
+`LightCurvePlan.read(output_directory)` from `photozpy.light_curve`.
+
 ## Testing
 
 Smoke test (used by the pre-push hook):
