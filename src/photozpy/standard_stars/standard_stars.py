@@ -458,6 +458,7 @@ class StandardStarCatalog:
     def print_metadata(
         self,
     ) -> None:
+        """Print catalog metadata as a formatted table."""
 
         metadata_dict = asdict(self.metadata)
 
@@ -1230,6 +1231,7 @@ def resolve_table_path_by_name(
 
 
 def format_columns_multiline(columns: tuple[str, ...], n_per_line: int = 4) -> str:
+    """Render catalog column names in fixed-size groups on separate lines."""
     lines = []
     for i in range(0, len(columns), n_per_line):
         chunk = columns[i:i + n_per_line]

@@ -45,6 +45,7 @@ class ObservationField:
     file_pattern: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate the field name, telescope, pointing, and optional filename pattern."""
 
         # a lot of input checks
         if not isinstance(self.field_name, str):

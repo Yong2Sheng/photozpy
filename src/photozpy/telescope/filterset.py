@@ -35,6 +35,7 @@ class FilterSet:
         filterset_name: str,
         standard_to_alias: Mapping[str, AliasInput],
     ) -> None:
+        """Build and validate bidirectional mappings from standard names and aliases."""
 
         self._filterset_name = filterset_name
 
@@ -125,28 +126,34 @@ class FilterSet:
 
     @property
     def filterset_name(self) -> str:
+        """Return the name of this filter set."""
         return self._filterset_name
 
     @property
     def standard_names(self) -> tuple[str, ...]:
+        """Return the standard filter names in their declared order."""
         return tuple(self._standard_to_alias.keys())
 
     @property
     def alias(self) -> tuple[str, ...]:
+        """Return the accepted filter names and aliases."""
         return tuple(self._alias_to_standard.keys())
 
     @property
     def standard_to_alias(self) -> Mapping[str, AliasTuple]:
+        """Return the read-only mapping from standard filter names to aliases."""
         return self._standard_to_alias
 
     @property
     def alias_to_standard(self) -> Mapping[str, str]:
+        """Return the read-only mapping from accepted names to standard filter names."""
         return self._alias_to_standard
 
     def alias_of(
         self,
         standard_name: str,
     ) -> AliasTuple:
+        """Return aliases for a standard filter name or raise KeyError if it is unknown."""
         try:
             return self._standard_to_alias[standard_name]
         except KeyError:
@@ -159,6 +166,7 @@ class FilterSet:
         self,
         alias: str,
     ) -> str:
+        """Return the standard filter name or raise UnknownFilterAliasError for an unknown alias."""
         try:
             return self._alias_to_standard[alias]
         except KeyError:
@@ -169,6 +177,7 @@ class FilterSet:
             ) from None
 
     def to_table(self) -> str:
+        """Format the filter names and aliases as a plain-text table."""
         rows: list[list[object]] = [
             [key, value]
             for key, value in self._standard_to_alias.items()
@@ -176,6 +185,7 @@ class FilterSet:
         return tabulate(rows, headers=["Standard Filter Names", "Alias"], tablefmt="fancy_grid")
 
     def print_summary(self) -> None:
+        """Print the formatted filter names and aliases."""
         print(self.to_table())
 
     def find_conflicts(

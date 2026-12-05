@@ -29,6 +29,7 @@ SourceKey: TypeAlias = tuple[str, str]
 
 @dataclass(slots=True)
 class _SourceRecord:
+    """Hold a source's magnitude slots and default and per-filter binning rules."""
     magnitudes: dict[MagnitudeKind, FilterMagnitude | None] = field(default_factory=lambda: {
         "instrumental": None, "reference": None, "calibrated": None,
     })
@@ -65,6 +66,7 @@ class Sources:
     """
 
     def __init__(self, *source_infos: SourceInfo) -> None:
+        """Create a source collection with independent result records keyed by field and name."""
         self._source_infos = tuple(source_infos)
         self._zero_point_statistics: _ZeroPointStatistics | None = None
         self._records: dict[SourceKey, _SourceRecord] = {}
@@ -84,6 +86,7 @@ class Sources:
 
     @staticmethod
     def _key(info: SourceInfo) -> SourceKey:
+        """Identify a source by its observation field name and source name."""
         return (info.observation_field.field_name, info.source_name)
 
     @classmethod
@@ -141,9 +144,11 @@ class Sources:
         return self.get_info()
 
     def __len__(self) -> int:
+        """Return the number of sources in the collection."""
         return len(self._source_infos)
 
     def __repr__(self) -> str:
+        """Summarize the collection or show coordinates and result status for one source."""
         if len(self) != 1:
             return (
                 f"Sources(nsources={len(self)}, "
@@ -189,6 +194,7 @@ class Sources:
         return self._select(infos)
 
     def _select(self, infos: Iterable[SourceInfo]) -> Self:
+        """Return a selection that shares the original sources' result records."""
         selected = type(self)(*infos)
         selected._records = {
             self._key(info): self._records[self._key(info)]
@@ -287,6 +293,7 @@ class Sources:
 
     @staticmethod
     def _check_kind(kind: MagnitudeKind) -> None:
+        """Validate the identifier for a magnitude result slot."""
         if kind not in MAGNITUDE_KINDS:
             raise ValueError(
                 "kind must be 'instrumental', 'reference', or 'calibrated'."

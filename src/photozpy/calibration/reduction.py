@@ -68,6 +68,7 @@ class Reduction:
         *,
         overwrite: bool = False,
     ) -> None:
+        """Select frames for reduction and optionally supply the telescope configuration."""
         children(image_collection)
         if telescope is not None and not isinstance(telescope, Telescope):
             raise TypeError('telescope must be a refactored Telescope or None.')

@@ -1,0 +1,5 @@
+msgid "Image collection utilities"
+msgstr "图像集合工具"
+
+msgid "For directory-grouped FITS collections, see :class:`~photozpy.ImageCollectionGroup`."
+msgstr "按目录组织的 FITS 图像集合见 :class:`~photozpy.ImageCollectionGroup`。"

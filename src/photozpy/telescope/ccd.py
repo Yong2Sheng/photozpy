@@ -77,15 +77,18 @@ class CCD:
 
     @property
     def shape(self) -> tuple[int, int] | None:
+        """Return detector dimensions as (rows, columns), or None when unspecified."""
         if self.nx is None or self.ny is None:
             return None
         return (self.ny, self.nx)
 
     @property
     def has_geometry(self) -> bool:
+        """Return whether both detector dimensions are defined."""
         return self.nx is not None and self.ny is not None
 
     def is_valid_for(self, obs_date: date | datetime) -> bool:
+        """Return whether an observing date falls within the inclusive validity range."""
 
         if isinstance(obs_date, datetime):
             obs_date = obs_date.date()
@@ -176,12 +179,14 @@ class CCD:
                 raise ValueError("full_well must be positive.")
 
     def to_dict(self) -> dict[str, object]:
+        """Return the CCD dataclass fields and their current values."""
         return {
             f.name: getattr(self, f.name)
             for f in fields(self)
         }
 
     def to_table(self) -> str:
+        """Format the CCD parameters as a plain-text table."""
         rows: list[list[object]] = [
             [key, value]
             for key, value in self.to_dict().items()
@@ -189,6 +194,7 @@ class CCD:
         return tabulate(rows, headers=["field", "value"], tablefmt="fancy_grid")
 
     def print_summary(self) -> None:
+        """Print the formatted CCD parameters."""
         print(self.to_table())
 
     def conflicts_with(

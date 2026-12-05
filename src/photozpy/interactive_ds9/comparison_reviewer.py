@@ -42,6 +42,7 @@ class ImageComparisonReviewer(ImageReviewer):
         *,
         isolated: bool | None = None,
     ) -> None:
+        """Validate before/after FITS pairs and initialize their comparison session."""
         self.pairs: list[tuple[Path, Path]] = [
             (Path(before).expanduser().resolve(), Path(after).expanduser().resolve())
             for before, after in pairs

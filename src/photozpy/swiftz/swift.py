@@ -18,6 +18,7 @@ import glob
 
 
 class UVOTZ():
+    """Download and prepare Swift/UVOT images with the legacy catalog-driven workflow."""
 
     def __init__(self, analysis_root_dir, src_catalog_dir=None):
         """Defines the initial parameters.
@@ -53,6 +54,7 @@ class UVOTZ():
         _ = self.create_folder(self.data_dir)
 
     def str_to_list(self, str):
+        """Split a serialized sequence into the entries expected by the metadata reader."""
         return str[1:-2].replace("'", "").split(", ")
 
     def find_keywords(self, file, *keywords):
@@ -166,6 +168,7 @@ class UVOTZ():
                     "skycoord": skycoord}
 
     def download_swift_data(self, radius=5 / 60, uvotmode="0x30ed"):
+        """Replace per-target download folders and save metadata for matching UVOT observations."""
 
         # read the csv file
         df = pd.read_csv(self.src_catalog_dir, sep=",")
@@ -261,6 +264,7 @@ class UVOTZ():
             return False
 
     def get_src_region(self, saving_dir, ra, dec):
+        """Write a five-arcsecond FK5 source circle for each UVOT filter and return its paths."""
 
         reg_files = [saving_dir + "/" + i +
                      ".reg" for i in self.full_filter_list]

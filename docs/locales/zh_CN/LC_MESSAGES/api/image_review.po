@@ -1,0 +1,2 @@
+msgid "Interactive image review"
+msgstr "交互式图像检查"

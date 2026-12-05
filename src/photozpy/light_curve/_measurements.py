@@ -30,10 +30,12 @@ if TYPE_CHECKING:
 
 
 def _key(row):
+    """Identify a bin by observation field, source, filter, and bin number."""
     return (str(row['field_name']), str(row['source_name']), str(row['filter']), int(row['bin_id']))
 
 
 def _occupied(plan: LightCurvePlan) -> dict:
+    """Map occupied bin keys to the paths of their member exposures."""
     paths = {int(row['exposure_id']): Path(row['path']).resolve() for row in plan.exposures}
     memberships = defaultdict(list)
     for row in plan.membership:
@@ -52,6 +54,7 @@ def _occupied(plan: LightCurvePlan) -> dict:
 
 
 def _image_path(root: Path, key: tuple, members: list[Path]) -> Path:
+    """Return the input path for a single exposure or a deterministic stack path."""
     if len(members) == 1:
         return members[0]
     digest = sha256('\0'.join([*map(str, key), *map(str, members)]).encode()).hexdigest()[:20]
@@ -59,6 +62,7 @@ def _image_path(root: Path, key: tuple, members: list[Path]) -> Path:
 
 
 def _photometric_scale(header: fits.Header, path: Path) -> tuple[float, str, float]:
+    """Read and validate the magnitude zero point, system, and exposure time."""
     try:
         zero_point = float(header['MAGZP'])
         system = str(header['MAGSYS']).strip()
@@ -70,6 +74,7 @@ def _photometric_scale(header: fits.Header, path: Path) -> tuple[float, str, flo
 
 
 def _validated_inputs(occupied, sources: Sources, root: Path):
+    """Check the bin inputs and return the validated photometric scale for each bin."""
     headers = {}
     scales = {}
     references = defaultdict(set)
@@ -102,6 +107,7 @@ def _validated_inputs(occupied, sources: Sources, root: Path):
 
 
 def prepare_bin_images(plan: LightCurvePlan, sources: Sources, *, root: Path, overwrite: bool):
+    """Validate exposures and write one stack for each bin with multiple members."""
     root = root.expanduser().resolve()
     occupied = _occupied(plan)
     _validated_inputs(occupied, sources, root)
@@ -129,6 +135,7 @@ def _initialize_region_worker() -> None:
 def prepare_regions(
     plan: LightCurvePlan, sources: Sources, *, root: Path, overwrite: bool, workers: int = 1,
 ) -> PhotometryRegionCollection:
+    """Generate aperture and background files for the occupied bins."""
     if isinstance(workers, bool) or not isinstance(workers, Integral) or workers < 1:
         raise ValueError('workers must be a positive integer.')
 
@@ -183,6 +190,7 @@ def prepare_regions(
 
 
 def _bin_header(image, members, scale):
+    """Check the bin image's provenance and photometric scale and return its header."""
     if not image.is_file() and len(members) > 1:
         raise FileNotFoundError(f'{image.name}: run prepare_bin_images() before generating regions.')
     header = fits.getheader(image)
@@ -197,6 +205,7 @@ def measure_photometry(
     plan: LightCurvePlan, sources: Sources, regions: PhotometryRegionCollection | None, *,
     root: Path | None, require_review: bool,
 ):
+    """Measure saved regions and return calibrated long-form light-curve photometry."""
     if regions is None:
         if root is None:
             raise ValueError('Supply root to load saved bin regions, or pass a region collection.')

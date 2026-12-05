@@ -11,6 +11,7 @@ import numpy as np
 
 
 def _time(value: Time | None, name: str, *, ndim: int) -> Time:
+    """Validate an Astropy time and return an immutable TAI copy."""
     if not isinstance(value, Time):
         raise TypeError(f'{name} must be an astropy.time.Time.')
     if value.ndim != ndim or np.any(value.mask) or not np.all(np.isfinite(value.jd1)):
@@ -37,6 +38,7 @@ class TimeBinning:
     ends: Time | None = None
 
     def __post_init__(self) -> None:
+        """Validate and normalize parameters for the selected binning mode."""
         if self.mode == 'per_exposure':
             if any(value is not None for value in (self.width, self.origin, self.starts, self.ends)):
                 raise ValueError('Per-exposure binning does not take window parameters.')

@@ -1,0 +1,8 @@
+msgid "Python API reference"
+msgstr "Python API 参考"
+
+msgid ""
+"Browse the optical workflow classes, Swift/UVOT tools, and utility modules. "
+"The signatures show the Python import paths."
+msgstr ""
+"这里列出光学处理流程的类、Swift/UVOT 工具和工具模块。各项的签名标明了 Python 导入路径。"

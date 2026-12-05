@@ -17,16 +17,19 @@ from ._planning import LightCurvePlan, _build_plan, _read_exposures
 
 
 def _timestamp(time: Time) -> str:
+    """Format an Astropy time as a UTC ISO timestamp with nanosecond precision."""
     value = time.utc.copy()
     value.precision = 9
     return value.isot
 
 
 def _selected(table, field: str, source: str):
+    """Select table rows for one observation field and source."""
     return table[(table['field_name'] == field) & (table['source_name'] == source)]
 
 
 def _plot_sources(ax, plan: LightCurvePlan, field: str, source: str, origin: Time) -> None:
+    """Draw exposure midpoints and planned bins relative to the chart origin."""
     from matplotlib.ticker import FuncFormatter, MaxNLocator
 
     exposure_rows = plan.exposures[plan.exposures['field_name'] == field]
@@ -69,6 +72,7 @@ def _figure(plan: LightCurvePlan):
 
 
 def _parse_intervals(text: str) -> TimeBinning:
+    """Parse comma-separated UTC interval boundaries into a TimeBinning rule."""
     rows = [line.split(',') for line in text.strip().splitlines() if line.strip()]
     if not rows or any(len(row) != 2 for row in rows):
         raise ValueError('Enter one UTC start, end pair per line.')
@@ -190,6 +194,7 @@ class TimeBinningEditor:
     """Live notebook controls. ``value`` holds the last confirmed rule."""
 
     def __init__(self, images: ImageInput, sources: Sources, default_time_scale: str | None):
+        """Build notebook controls for configuring one source's binning by filter."""
         from ipywidgets import Button, Checkbox, Dropdown, FileUpload, FloatText, HBox, HTML, Image
         from ipywidgets import Layout, Text, Textarea, VBox
         from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -323,6 +328,7 @@ class TimeBinningEditor:
         self._chart_width.observe(self._resize_chart, 'value')
 
     def _canvas_initialized(self, _canvas, content, _buffers) -> None:
+        """Enable the interactive canvas after its front end reports readiness."""
         if content.get('type') != 'initialized' or self._canvas_ready:
             return
         self._canvas_ready = True
@@ -340,6 +346,7 @@ class TimeBinningEditor:
         return self._height.value + _HEIGHT_STEP * (len(self._bands) - 1)
 
     def _resize_chart(self, _change) -> None:
+        """Fit the chart to its container or restore a scrollable fixed width."""
         fit = self._chart_width.value == 'fit'
         width = _FIT_WIDTH if fit else self._chart_width.value
         self._chart.layout.width = '100%' if fit else f'{width}px'
@@ -351,6 +358,7 @@ class TimeBinningEditor:
         self._show_bin()
 
     def _set_brush_cursor(self, enabled: bool) -> None:
+        """Switch between the interval selection and default cursors."""
         if enabled == self._brush_cursor:
             return
         if enabled:
@@ -360,6 +368,7 @@ class TimeBinningEditor:
         self._brush_cursor = enabled
 
     def _import_brush(self, change) -> None:
+        """Import manual intervals exported by the browser selection tool."""
         if not change['new']:
             return
         try:
@@ -379,6 +388,7 @@ class TimeBinningEditor:
             self._brush_upload.value = ()
 
     def _rule(self) -> TimeBinning:
+        """Build a time-binning rule from the active controls."""
         if self._mode.value == 'per_exposure':
             return TimeBinning.per_exposure()
         if self._mode.value == 'fixed':
@@ -386,6 +396,7 @@ class TimeBinningEditor:
         return _parse_intervals(self._intervals.value)
 
     def _append_window(self, start: Time, end: Time) -> None:
+        """Add an interval containing an exposure midpoint after validating it."""
         if not any(start <= e.midpoint < end for e in self._exposures):
             self._message.value = 'The selected range contains no exposure midpoints.'
             return
@@ -403,12 +414,15 @@ class TimeBinningEditor:
         self._intervals.value = candidate
 
     def _clear_intervals(self, _button) -> None:
+        """Clear the manual interval list."""
         self._intervals.value = ''
 
     def _on_span(self, left: float, right: float) -> None:
+        """Convert the selected plot offsets to absolute interval times."""
         self._append_window(self._origin + left * u.s, self._origin + right * u.s)
 
     def _click_bin(self, event) -> None:
+        """Select the bin under a chart click in the bin lane."""
         if (not self._valid_plan or event.inaxes is not self._ax or event.button != 1
                 or event.xdata is None or event.ydata is None):
             return
@@ -429,6 +443,7 @@ class TimeBinningEditor:
             self._bin.value = (str(matches[0]['filter']), int(matches[0]['bin_id']))
 
     def _refresh(self, _change=None) -> None:
+        """Rebuild the provisional plan and synchronize the editor controls."""
         if self._loading:
             return
         mode = self._mode.value
@@ -491,10 +506,14 @@ class TimeBinningEditor:
         self._show_bin()
 
     def _show_bin(self, _change=None) -> None:
+        """Update the bin detail, chart, and interval selector."""
         from matplotlib.widgets import SpanSelector
 
         class ExposureSpan(SpanSelector):
+            """Limit interval selection to the exposure lanes."""
+
             def ignore(self, event):
+                """Ignore new drag gestures in the bin lane."""
                 # A press on the bin row is reserved for inspection.
                 return super().ignore(event) or (
                     event.name == 'button_press_event' and event.ydata is not None
@@ -533,12 +552,14 @@ class TimeBinningEditor:
             self._image.value = buffer.getvalue()
 
     def _confirm_rule(self, _button) -> None:
+        """Save the active rule for the selected filter."""
         self.value = self._rule()
         self._sources.set_time_binning(self.value, filter_name=self._filter.value)
         self._message.value += ' · Rule confirmed.'
         self._refresh()
 
     def _apply_to_others(self, _button) -> None:
+        """Apply the active rule to every filter for the source."""
         rule = self._rule()
         self._sources.set_time_binning(rule)
         for band in self._bands:
@@ -548,6 +569,7 @@ class TimeBinningEditor:
         self._refresh()
 
     def _load_filter(self, _change=None) -> None:
+        """Load the selected filter's stored rule into the editor."""
         band = self._filter.value
         stored = (self._sources.get_time_binning(filter_name=band)
                   if band is not None else self._sources.get_time_binning())

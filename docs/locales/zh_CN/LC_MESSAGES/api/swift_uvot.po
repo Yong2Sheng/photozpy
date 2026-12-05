@@ -1,0 +1,2 @@
+msgid "Swift/UVOT utilities"
+msgstr "Swift/UVOT 工具"

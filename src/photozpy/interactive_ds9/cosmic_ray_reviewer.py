@@ -27,6 +27,7 @@ class CosmicRayReviewer(ImageComparisonReviewer):
         self, pairs: Iterable[tuple[str | Path, str | Path]],
         adapter: DS9Adapter | None = None, *, isolated: bool | None = None,
     ) -> None:
+        """Set up review of raw and cleaned image pairs with staged rejection."""
         super().__init__(pairs, adapter=adapter, isolated=isolated)
         if self._isolated:
             return

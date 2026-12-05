@@ -25,6 +25,7 @@ class ImagePreviewer(ImageReviewer):
         self, images: Iterable[str | Path], adapter: DS9Adapter | None = None,
         *, isolated: bool | None = None,
     ) -> None:
+        """Validate visible FITS inputs and set up a read-only preview session."""
         selected: list[Path] = [
             Path(path).expanduser().resolve() for path in images
             if not Path(path).name.startswith('.')

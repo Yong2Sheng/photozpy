@@ -1,0 +1,2 @@
+msgid "Light curves"
+msgstr "光变曲线"

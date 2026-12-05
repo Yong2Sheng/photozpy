@@ -9,6 +9,10 @@ __pycache__/
 .ipynb_checkpoints/
 *-checkpoint.ipynb
 
+# Sphinx
+/docs/_build/
+/docs/locales/**/*.mo
+
 # macOS
 .DS_Store
 

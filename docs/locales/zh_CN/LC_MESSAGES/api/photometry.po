@@ -1,0 +1,2 @@
+msgid "Aperture photometry"
+msgstr "孔径测光"

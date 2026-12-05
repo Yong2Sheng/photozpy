@@ -113,6 +113,7 @@ class FWHM:
     """
 
     def __init__(self, image_collection: ImageInput, *, overwrite: bool = False) -> None:
+        """Select FITS images and set the overwrite policy for FWHM measurements."""
         children(image_collection)
         self._image_collection: ImageInput = image_collection
         self._overwrite: bool = overwrite
@@ -153,6 +154,7 @@ class FWHM:
 
     @staticmethod
     def _positive(value: float, name: str) -> float:
+        """Validate and coerce a finite, strictly positive numeric setting."""
         if isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value) or value <= 0:
             raise ValueError(f'{name} must be positive and finite.')
         return float(value)
@@ -223,11 +225,13 @@ class FWHM:
         upper = [np.inf, x + 2.5, y + 2.5, float(half_box), 15., 5 * noise]
 
         def model(parameters: np.ndarray) -> np.ndarray:
+            """Evaluate the circular Moffat profile on the pixel grid."""
             amplitude, cx, cy, scale, beta, offset = parameters
             rr = ((xx - cx)**2 + (yy - cy)**2) / scale**2
             return offset + amplitude * (1 + rr)**(-beta)
 
         def residual(parameters: np.ndarray) -> np.ndarray:
+            """Return noise-scaled model residuals for the valid pixels."""
             return (model(parameters)[valid] - stamp[valid]) / noise
 
         fit = least_squares(
@@ -247,6 +251,7 @@ class FWHM:
             trials = []
             for fixed_beta in (15., 30., 100.):
                 def fixed_model(p):
+                    """Evaluate a fixed-beta Moffat model parameterized by FWHM."""
                     amp, fx, fy, width, baseline = p
                     factor = 4 * np.expm1(np.log(2) / fixed_beta) / width**2
                     return baseline + amp * (1 + factor * ((xx - fx)**2 + (yy - fy)**2))**(-fixed_beta)
@@ -530,6 +535,7 @@ class FWHM:
         failures: dict[int, str] = {}
 
         def record(index: int, frame: _Frame | None, stars: list[_Star], error: str) -> None:
+            """Store the stellar fits and record or write the frame-level result."""
             path = selected[index]
             diagnostics[index] = stars
             if frame is not None and write_fwhm:

@@ -29,6 +29,7 @@ class BackgroundDiagnostic:
 
     @classmethod
     def capture(cls, estimator, aperture, annulus, stats, growth, metadata):
+        """Capture annulus pixel classifications and area diagnostics for one measurement."""
         exact = annulus.to_mask(method='exact')
         large, small = exact.get_overlap_slices(estimator.data.shape)
         if large is None:
@@ -43,6 +44,7 @@ class BackgroundDiagnostic:
             masked = estimator.distance[large] <= growth * estimator.fwhm
 
         def labels(inside, final_mask):
+            """Classify annulus pixels by the stage at which they were excluded."""
             result = np.zeros(weights.shape, np.uint8)
             result[inside] = 1
             result[inside & invalid] = 2
@@ -118,6 +120,7 @@ class BackgroundDiagnostic:
         return colors
 
     def _caption(self):
+        """Format the measured background areas, thresholds, and plot labels."""
         m = self.metadata
         a = self.areas
         text = (f"Exact area [pixel²]: geometric {a['geometric']:.1f} → on image {a['on_image']:.1f}"
@@ -165,6 +168,7 @@ class BackgroundDiagnostic:
             header[f'LABEL{index}'] = name
 
         def serializable(value):
+            """Recursively convert non-finite numbers to JSON null values."""
             if isinstance(value, dict):
                 return {k: serializable(v) for k, v in value.items()}
             if isinstance(value, (tuple, list)):

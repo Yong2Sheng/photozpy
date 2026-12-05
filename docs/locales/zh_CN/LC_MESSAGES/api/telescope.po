@@ -1,0 +1,11 @@
+msgid "Telescope and observations"
+msgstr "望远镜与观测"
+
+msgid "Preset telescopes"
+msgstr "望远镜预设"
+
+msgid "Preset CCDs"
+msgstr "CCD 预设"
+
+msgid "Preset filter sets"
+msgstr "滤光片组预设"

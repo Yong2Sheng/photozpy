@@ -165,6 +165,7 @@ class LightCurvePlan:
 
 @dataclass(frozen=True, slots=True)
 class _Exposure:
+    """Store a selected exposure's identity, time bounds, and integration time."""
     path: Path
     field: str
     band: str
@@ -175,6 +176,7 @@ class _Exposure:
 
 
 def _observation_start(header: fits.Header, path: Path, fallback: str | None) -> Time:
+    """Read an exposure start from DATE-OBS or MJD-OBS in the declared time scale."""
     declared = str(header.get('TIMESYS', '')).strip().lower()
     scale = declared or fallback
     if scale not in Time.SCALES or scale == 'local':
@@ -206,6 +208,7 @@ def _observation_start(header: fits.Header, path: Path, fallback: str | None) ->
 
 
 def _read_exposures(images: ImageInput, sources: Sources, fallback: str | None) -> list[_Exposure]:
+    """Read eligible Light exposures and sort them by midpoint and file path."""
     if not isinstance(sources, Sources) or not len(sources):
         raise ValueError('A non-empty Sources collection is required.')
     if fallback is not None:
@@ -251,10 +254,12 @@ def _read_exposures(images: ImageInput, sources: Sources, fallback: str | None) 
 
 
 def _before(left: Time, right: Time) -> bool:
+    """Check strict time ordering within the bin-edge comparison tolerance."""
     return bool(left < right and not left.isclose(right, atol=_EDGE_ATOL))
 
 
 def _assign(indices: list[int], exposures: list[_Exposure], spec: TimeBinning):
+    """Assign exposure times to windows and return the bins, memberships, and window count."""
     if spec.mode == 'per_exposure':
         windows = {i: (exposures[j].start, exposures[j].end) for i, j in enumerate(indices)}
         return windows, list(windows), len(windows)
@@ -291,6 +296,7 @@ def _assign(indices: list[int], exposures: list[_Exposure], spec: TimeBinning):
 
 
 def _table(rows: list[tuple], schema: dict) -> QTable:
+    """Build a typed QTable with UTC times, units, and masked bin IDs."""
     table = QTable()
     for index, (name, kind) in enumerate(schema.items()):
         values = [row[index] for row in rows]
@@ -314,6 +320,7 @@ def _build_plan(
     exposures: list[_Exposure], sources: Sources, override: TimeBinning | None = None,
     *, override_filter: str | None = None, plan_type: type[LightCurvePlan] = LightCurvePlan,
 ) -> LightCurvePlan:
+    """Build per-source and per-filter exposure membership and bin summary tables."""
     ids_by_band = {}
     for index, item in enumerate(exposures):
         ids_by_band.setdefault((item.field, item.band), []).append(index)
@@ -390,6 +397,7 @@ def _build_plan(
 
 
 def _by_band(selected) -> dict:
+    """Group the selected exposures by filter in encounter order."""
     grouped = {}
     for item in selected:
         grouped.setdefault(item.band, []).append(item)

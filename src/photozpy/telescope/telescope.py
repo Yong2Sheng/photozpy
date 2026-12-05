@@ -40,6 +40,7 @@ class Telescope:
         filter_sets: FilterSet | Sequence[FilterSet],
         metadata: dict[str, Any] | None = None,
     ) -> None:
+        """Validate and store the telescope's CCDs, filter sets, and optional metadata."""
 
         # check if input ccds is valid
         if isinstance(ccds, CCD):
