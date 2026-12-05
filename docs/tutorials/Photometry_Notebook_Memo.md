@@ -76,10 +76,7 @@ standard_star_path = Path(
 
 ```python
 # Locate the compiled standard-star catalog used for this analysis.
-catalog_path = Path(
-    "/Users/yong/Desktop/Research/Photozpy/"
-    "Compiled_Standard_Stars/Smith_Southern_Sky.h5"
-)
+catalog_path = Path("path/to/Compiled_Standard_Stars") / "Smith_Southern_Sky.h5"
 
 # Initialize the catalog reader and inspect its metadata.
 standard_star = StandardStarCatalog(catalog_path=catalog_path)

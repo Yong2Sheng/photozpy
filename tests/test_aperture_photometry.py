@@ -3,12 +3,15 @@
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
+from astropy.time import Time
 from astropy.wcs import WCS
 from ccdproc import ImageFileCollection
 import numpy as np
 import pytest
 
+from photozpy.calibration._calibration_io import rebuild, refresh, select
 from photozpy.photometry.photometry import Photometry
+from photozpy.light_curve import LightCurvePlan, TimeBinning
 from photozpy.photometry.regions import PhotometryRegions, PhotometryRegionCollection
 from photozpy.sources import ObservationField, SourceInfo, Sources, FilterMagnitude
 from photozpy.telescope import SARA_CT
@@ -80,6 +83,91 @@ def review(regions):
         "image\ncircle(31,31,3) # tag={id:standard} tag={aperture}\n"
         "annulus(66,66,6,9) # tag={id:standard} tag={background}\n"
     )
+
+
+def test_light_curve_measures_single_and_stacked_bins_using_fits_zero_point(tmp_path):
+    template, originals, _, _ = setup_image(tmp_path)
+    info = originals.source_info
+    target = Sources(SourceInfo(source_name='variable', source_role='science',
+                                source_coordinate=info.source_coordinate,
+                                observation_field=info.observation_field))
+    data, header = fits.getdata(template, header=True)
+    header.pop('NCOMBINE')
+    header.update(IMTYPE='Light', TIMESYS='UTC', EXPTIME=10, MAGZP=24.5, MAGSYS='Vega', ZPSCAT=0.3,
+                  ALIGN='Registered', REGREF='reference.fits', REFHASH='shared')
+    origin = Time('2026-05-03T00:00:00', scale='utc')
+    exposures = []
+    for index, second in enumerate([0, 12, 40]):
+        path = tmp_path / f'exposure_{index}.fits'
+        header['DATE-OBS'] = (origin + second * u.s).isot
+        fits.writeto(path, data, header)
+        exposures.append(path)
+    target.set_time_binning(TimeBinning.intervals(
+        starts=origin + [0, 35, 70] * u.s, ends=origin + [30, 55, 80] * u.s,
+    ))
+    plan = LightCurvePlan.plan_light_curve(
+        ImageFileCollection(tmp_path, filenames=[path.name for path in exposures]), sources=target,
+    )
+    bin_images = plan.prepare_bin_images(target, root=tmp_path)
+    masters = list((tmp_path / 'light_curve').glob('*.fits'))
+    assert len(masters) == 1
+    assert len(bin_images.files) == 2
+    # Plate solving and FWHM refresh and filter the same collection, then rebuild it.
+    for images in (bin_images, rebuild(bin_images)):
+        refresh(images)
+        assert select(images, IMTYPE='Light') == [exposures[-1]]
+        assert select(images, IMTYPE='Master Light') == masters
+    assert fits.getval(masters[0], 'NCOMBINE') == 2
+    assert 'NCOMBINE' not in fits.getheader(exposures[-1])
+    with pytest.raises(ValueError, match='workers must be a positive integer'):
+        plan.prepare_regions(target, root=tmp_path, workers=True)
+    with pytest.raises(ValueError, match='measure FWHM'):
+        plan.prepare_regions(target, root=tmp_path, workers=2)
+    assert not list((tmp_path / 'photometry' / 'regions').rglob('*_bin_*'))
+    fits.setval(masters[0], 'FWHM', value=3.0)
+    with pytest.raises(FileNotFoundError, match='Missing saved regions for bin'):
+        plan.measure_photometry(target, root=tmp_path)
+    serial = plan.prepare_regions(target, root=tmp_path)
+    serial_outputs = {
+        path: path.read_bytes()
+        for session in serial.sessions
+        for path in (session.aperture_path, session.background_path, tmp_path / session.manifest_path)
+    }
+    with pytest.raises(FileExistsError):
+        plan.prepare_regions(target, root=tmp_path, workers=2)
+    assert {path: path.read_bytes() for path in serial_outputs} == serial_outputs
+
+    regions = plan.prepare_regions(target, root=tmp_path, workers=2, overwrite=True)
+    assert [session.bin_id for session in regions.sessions] == [0, 1]
+    assert [session.image_path for session in regions.sessions] == [masters[0], exposures[-1]]
+    assert {path: path.read_bytes() for path in serial_outputs} == serial_outputs
+    assert len({session.manifest_path for session in regions.sessions}) == 2
+    with pytest.raises(ValueError, match='Complete region review'):
+        plan.measure_photometry(target, regions)
+    with pytest.raises(ValueError, match='Complete region review'):
+        plan.measure_photometry(target, root=tmp_path)
+    for session in regions.sessions:
+        session.save_review(
+            'image\ncircle(31,31,3) # tag={id:variable} tag={aperture}\n'
+            'annulus(66,66,6,9) # tag={id:variable} tag={background}\n'
+        )
+    curve = plan.measure_photometry(target, regions)
+    reviewed_outputs = {path: path.read_bytes() for path in serial_outputs}
+    remeasured = plan.measure_photometry(target, root=tmp_path)
+    assert list(remeasured['bin_id']) == list(curve['bin_id'])
+    assert list(remeasured['status']) == list(curve['status'])
+    np.testing.assert_allclose(remeasured['magnitude'].value, curve['magnitude'].value)
+    assert {path: path.read_bytes() for path in reviewed_outputs} == reviewed_outputs
+    assert list(curve['bin_id']) == [0, 1]
+    assert list(curve['n_exposures']) == [2, 1]
+    assert list(curve['magnitude_system']) == ['Vega', 'Vega']
+    assert np.allclose((curve['magnitude'] - curve['mag_inst']).value, 24.5)
+    assert np.allclose(curve['magnitude_error'].value, curve['mag_inst_error'].value)
+    assert np.allclose((curve['time'] - origin).sec, [11, 45])
+    assert target.get_magnitudes(kind='instrumental') is None
+    fits.setval(exposures[-1], 'MAGZP', value=25.0)
+    with pytest.raises(ValueError, match='inconsistent MAGZP'):
+        plan.measure_photometry(target, regions)
 
 
 def test_original_error_formula_numeric_values_and_average_stack_scaling():

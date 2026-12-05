@@ -171,9 +171,11 @@ def rebuild(
     """Return selections containing replacements and newly generated masters.
 
     Include only known input members and explicit outputs; do not rescan unrelated
-    files. Files outside a child's original location retain absolute paths.
-    exclusions removes reviewed members and preserves empty selections using a
-    discovery pattern that cannot match filenames, including after refresh.
+    files. Location-free collections spanning multiple directories retain full
+    paths so CCDProc can filter them. Files outside a child's original location
+    also retain absolute paths. exclusions removes reviewed members and preserves
+    empty selections using a discovery pattern that cannot match filenames,
+    including after refresh.
     """
     replacements = {} if replacements is None else replacements
     additions = {} if additions is None else additions
@@ -194,6 +196,11 @@ def rebuild(
             continue
 
         parents = {path.parent for path in selected}
+        if not child.location and len(parents) > 1:
+            result_children.append(ImageFileCollection(
+                filenames=[str(path) for path in selected], keywords='*', ext=child.ext,
+            ))
+            continue
         location = next(iter(parents)) if len(parents) == 1 else Path(child.location or '.').resolve()
         filenames = [
             path.name if path.parent == location else str(path) for path in selected

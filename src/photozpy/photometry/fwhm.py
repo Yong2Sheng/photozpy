@@ -1,4 +1,4 @@
-"""Measure a representative stellar FWHM independently for each Master Light.
+"""Measure a representative stellar FWHM independently for each selected image.
 
 Originally written by Yong Sheng at Clemson University, 2023, for Photozpy.
 Advisor: Dr. Marco Ajello.
@@ -11,9 +11,12 @@ Moffat fit; it is no longer the final width measurement. No image is resampled.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
-from pathlib import Path
+from functools import partial
 import logging
+import multiprocessing
 from numbers import Integral, Real
+from pathlib import Path
+import signal
 
 from astropy.io import fits
 from astropy.stats import mad_std, sigma_clip, sigma_clipped_stats
@@ -69,13 +72,30 @@ class _Frame:
     ncandidates: int
 
 
+def _initialize_fwhm_worker() -> None:
+    """Let the parent stop the pool if the batch is interrupted."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+def _measure_fwhm_job(
+    job: tuple[int, Path], **options: float | int | None,
+) -> tuple[int, _Frame | None, list[_Star], str]:
+    """Read one FITS and return its diagnostics to the parent process."""
+    index, path = job
+    try:
+        frame, stars, error = FWHM._measure_image(path, **options)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return index, None, [], str(exc)
+    return index, frame, stars, error
+
+
 class FWHM:
     """Measure bright, isolated star widths with circular 2D Moffat profiles.
 
     Parameters
     ----------
     image_collection : ImageFileCollection or ImageCollectionGroup
-        Combined working images. Each selected Master Light is measured
+        Working images. Each selected exposure or combined image is measured
         independently; different fields, filters, and directories are not pooled.
     overwrite : bool, optional
         Permit updating FITS headers. Default False; required when write_fwhm=True.
@@ -389,7 +409,7 @@ class FWHM:
         background_outer_radius: float = 35, isolation_radius: float | None = None,
         max_sources: int = 50, min_sources: int = 5, clip_sigma: float = 3,
         saturation_adu: float | None = None, max_axis_ratio: float = 1.5,
-        write_fwhm: bool = True, overwrite: bool | None = None,
+        write_fwhm: bool = True, overwrite: bool | None = None, workers: int = 1,
     ) -> ImageInput:
         """Measure each image independently and optionally update its FWHM header.
 
@@ -432,6 +452,11 @@ class FWHM:
             False measures without changing any FITS file.
         overwrite : bool or None, optional
             Header-update permission; None uses the constructor policy.
+        workers : int, optional
+            Positive integer process count. Default 1 runs serially. Larger
+            values use a local spawn pool capped at the selected image count.
+            Each worker reads and fits one exposure at a time; the parent
+            writes headers and retains diagnostics in selection order.
 
         Returns
         -------
@@ -458,6 +483,8 @@ class FWHM:
         inspect failed_paths before using old headers downstream. No Gaussian
         fallback or replacement by a nightly average is performed.
         """
+        if isinstance(workers, bool) or not isinstance(workers, Integral) or workers < 1:
+            raise ValueError('workers must be a positive integer.')
         for name, value in (
             ('detect_threshold', detect_threshold), ('background_inner_radius', background_inner_radius),
             ('background_outer_radius', background_outer_radius), ('clip_sigma', clip_sigma),
@@ -492,33 +519,63 @@ class FWHM:
             if str(header.get('BUNIT', '')).strip().lower() != 'adu':
                 raise ValueError(f'{path.name}: expected ADU image data.')
         self._frames, self._stars, self._failed_paths = [], [], {}
-        with tqdm(selected, desc='Measuring FWHM', unit='image') as progress:
-            for path in progress:
-                progress.set_postfix_str(path.name)
+        measure = partial(
+            _measure_fwhm_job, detect_threshold=detect_threshold, fit_box_size=fit_box_size,
+            sky_inner=background_inner_radius, sky_outer=background_outer_radius,
+            isolation_radius=isolation_radius, max_sources=max_sources, min_sources=min_sources,
+            clip_sigma=clip_sigma, saturation_adu=saturation_adu, max_axis_ratio=max_axis_ratio,
+        )
+        frames: dict[int, _Frame] = {}
+        diagnostics: dict[int, list[_Star]] = {}
+        failures: dict[int, str] = {}
+
+        def record(index: int, frame: _Frame | None, stars: list[_Star], error: str) -> None:
+            path = selected[index]
+            diagnostics[index] = stars
+            if frame is not None and write_fwhm:
                 try:
-                    frame, stars, error = self._measure_image(
-                        path, detect_threshold=detect_threshold, fit_box_size=fit_box_size,
-                        sky_inner=background_inner_radius, sky_outer=background_outer_radius,
-                        isolation_radius=isolation_radius, max_sources=max_sources,
-                        min_sources=min_sources, clip_sigma=clip_sigma,
-                        saturation_adu=saturation_adu, max_axis_ratio=max_axis_ratio,
-                    )
-                    self._stars.extend(stars)
-                    if frame is None:
-                        raise ValueError(error)
-                    if write_fwhm:
-                        update_fits_header(path, {
-                            'FWHM': (frame.fwhm, 'Clipped mean circular Moffat full width [pixel]'),
-                            'FWHMSTD': (frame.scatter, 'Between-star FWHM sample scatter [pixel]'),
-                            'FWHMN': (frame.nstars, 'Stars retained for FWHM measurement'),
-                            'FWHMMET': ('Moffat', 'Circular 2D Moffat; per-image clipped mean'),
-                        }, overwrite=True)
+                    update_fits_header(path, {
+                        'FWHM': (frame.fwhm, 'Clipped mean circular Moffat full width [pixel]'),
+                        'FWHMSTD': (frame.scatter, 'Between-star FWHM sample scatter [pixel]'),
+                        'FWHMN': (frame.nstars, 'Stars retained for FWHM measurement'),
+                        'FWHMMET': ('Moffat', 'Circular 2D Moffat; per-image clipped mean'),
+                    }, overwrite=True)
                 except (OSError, ValueError, RuntimeError) as exc:
-                    self._failed_paths[path] = str(exc)
-                    logger.error('%s: FWHM measurement failed: %s', path.name, exc)
+                    frame, error = None, str(exc)
+            if frame is None:
+                failures[index] = error
+                logger.error('%s: FWHM measurement failed: %s', path.name, error)
+            else:
+                frames[index] = frame
+                logger.info('%s: FWHM=%.3f pix; scatter=%.3f pix; %d stars.', path.name, frame.fwhm, frame.scatter, frame.nstars)
+
+        try:
+            with tqdm(total=len(selected), desc='Measuring FWHM', unit='image') as progress:
+                if workers == 1 or len(selected) == 1:
+                    for job in enumerate(selected):
+                        progress.set_postfix_str(job[1].name)
+                        record(*measure(job))
+                        progress.update()
                 else:
-                    self._frames.append(frame)
-                    logger.info('%s: FWHM=%.3f pix; scatter=%.3f pix; %d stars.', path.name, frame.fwhm, frame.scatter, frame.nstars)
+                    context = multiprocessing.get_context('spawn')
+                    pool = context.Pool(
+                        processes=min(int(workers), len(selected)), initializer=_initialize_fwhm_worker,
+                    )
+                    try:
+                        for result in pool.imap_unordered(measure, enumerate(selected), chunksize=1):
+                            record(*result)
+                            progress.set_postfix_str(selected[result[0]].name)
+                            progress.update()
+                        pool.close()
+                        pool.join()
+                    except BaseException:
+                        pool.terminate()
+                        pool.join()
+                        raise
+        finally:
+            self._frames = [frames[index] for index in sorted(frames)]
+            self._stars = [star for index in sorted(diagnostics) for star in diagnostics[index]]
+            self._failed_paths = {selected[index]: failures[index] for index in sorted(failures)}
         self._image_collection = rebuild(self._image_collection)
         return self._image_collection
 

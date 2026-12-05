@@ -165,10 +165,50 @@ def test_empty_validity_area_is_not_used_as_background_or_sources(tmp_path):
     assert 'valid image area' in estimator.failed_paths[path]
 
 
+@pytest.mark.parametrize('write_fwhm', [False, True])
+def test_parallel_light_exposures_match_serial_in_selection_order(tmp_path, write_fwhm):
+    first = image(tmp_path / 'night_b', 'one.fits', width=4., IMTYPE='Light', NCOMBINE=1)
+    data, _ = star_field(count=2)
+    failed = image(first.parent, 'two.fits', data=data, IMTYPE='Light', FWHM=99.)
+    last = image(tmp_path / 'night_a', 'one.fits', width=7., IMTYPE='Light', NCOMBINE=1)
+    master = image(last.parent, 'master.fits')
+    originals = {path: path.read_bytes() for path in (first, failed, last, master)}
+    directories = [first.parent, last.parent]
+    serial = FWHM(ImageCollectionGroup(directories))
+    serial.find_fwhm(image_type='Light', write_fwhm=False)
+
+    parallel = FWHM(ImageCollectionGroup(directories), overwrite=True)
+    working = parallel.find_fwhm(image_type='Light', workers=2, write_fwhm=write_fwhm)
+
+    assert working.directories == tuple(directories)
+    assert parallel.results['image'].tolist() == [str(first), str(last)]
+    assert parallel.failed_paths == serial.failed_paths
+    assert list(parallel.failed_paths) == [failed]
+    for actual, expected in ((parallel.results, serial.results),
+                             (parallel.star_measurements, serial.star_measurements)):
+        assert actual.colnames == expected.colnames
+        for name in actual.colnames:
+            if actual[name].dtype.kind == 'f':
+                np.testing.assert_allclose(actual[name], expected[name], equal_nan=True)
+            else:
+                np.testing.assert_array_equal(actual[name], expected[name])
+    for path, original in originals.items():
+        if not write_fwhm or path in (failed, master):
+            assert path.read_bytes() == original
+    if write_fwhm:
+        for path, result in zip((first, last), serial.results):
+            header = fits.getheader(path)
+            assert header['FWHM'] == pytest.approx(result['fwhm'])
+            assert header['FWHMSTD'] == pytest.approx(result['scatter'])
+            assert header['FWHMN'] == result['nstars']
+            assert header['FWHMMET'] == 'Moffat'
+
+
 @pytest.mark.parametrize('options', [
     {'fit_box_size': 40}, {'fit_box_size': 9}, {'min_sources': 1},
     {'background_inner_radius': 10}, {'max_axis_ratio': 1},
     {'detect_threshold': 0}, {'max_sources': 3, 'min_sources': 5},
+    {'workers': 0}, {'workers': -1}, {'workers': True}, {'workers': 1.5},
 ])
 def test_invalid_controls_fail_without_writes(tmp_path, options):
     path = image(tmp_path)

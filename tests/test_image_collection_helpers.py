@@ -395,35 +395,27 @@ def test_filter_image_collection_rejects_invalid_header_name(
 def test_filter_image_collection_group_preserves_directory_boundaries(
     image_collection_group: ImageCollectionGroup,
 ) -> None:
-    """Group filtering returns one snapshot selection per source directory."""
+    """Group filtering returns ordered child snapshots, with reusable criteria."""
+    source = image_collection_group[::-1]
     selections = filter_image_collection_group(
-        image_collection_group,
+        source,
         imagetyp="LIGHT",
+        filter=(band for band in ("B", "V")),
     )
 
-    assert isinstance(selections, tuple)
-    assert [directory for directory, _ in selections] == list(
-        image_collection_group.directories
-    )
-
-    expected_files_by_directory = {
-        image_collection_group.directories[0]: ["light_b_001.fits"],
-        image_collection_group.directories[1]: ["light_v_001.fits"],
-    }
-
-    assert [
-        (directory, selected_collection.files)
-        for directory, selected_collection in selections
-    ] == [
-        (directory, expected_files_by_directory[directory])
-        for directory in image_collection_group.directories
+    assert isinstance(selections, ImageCollectionGroup)
+    assert selections.directories == source.directories
+    assert [child.files for child in selections] == [
+        ["light_v_001.fits"],
+        ["light_b_001.fits"],
     ]
+    assert all(selected is not original for selected, original in zip(selections, source))
 
 
 def test_filter_image_collection_group_propagates_no_matching_images_error(
     image_collection_group: ImageCollectionGroup,
 ) -> None:
-    """Group filtering fails when any child collection has no matching files."""
+    """Group filtering fails when every child has no matching files."""
     with pytest.raises(NoMatchingImagesError):
         filter_image_collection_group(
             image_collection_group,

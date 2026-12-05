@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
 import csv
+from dataclasses import dataclass, field
 from io import StringIO
 import math
 from pathlib import Path
@@ -16,12 +17,24 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
     from pandas import DataFrame
 
+    from ..calibration._calibration_io import ImageInput
     from ._zero_points import _ZeroPointStatistics
+    from ..light_curve import TimeBinning
 
 
 MagnitudeKind: TypeAlias = Literal["instrumental", "reference", "calibrated"]
 MAGNITUDE_KINDS = ("instrumental", "reference", "calibrated")
 SourceKey: TypeAlias = tuple[str, str]
+
+
+@dataclass(slots=True)
+class _SourceRecord:
+    magnitudes: dict[MagnitudeKind, FilterMagnitude | None] = field(default_factory=lambda: {
+        "instrumental": None, "reference": None, "calibrated": None,
+    })
+    time_binning: TimeBinning | None = None
+    # Per-filter overrides; the attribute above stays the shared default.
+    filter_binnings: dict[str, TimeBinning] = field(default_factory=dict)
 
 
 class Sources:
@@ -42,8 +55,8 @@ class Sources:
 
     Integer indexing, name lookup, slicing, filtering, and iteration all return
     Sources objects, including single-source collections. These selections
-    share measurement records with their parent: setting or clearing a result
-    through either collection is visible through the other. Metadata and
+    share measurement records and light-curve binning rules with their parent.
+    Setting or clearing either through a view also updates the parent. Metadata and
     FilterMagnitude objects are stored by reference, without copying.
 
     Photometry is performed separately. Explicit zero-point, diagnostic plotting,
@@ -54,9 +67,7 @@ class Sources:
     def __init__(self, *source_infos: SourceInfo) -> None:
         self._source_infos = tuple(source_infos)
         self._zero_point_statistics: _ZeroPointStatistics | None = None
-        self._magnitudes: dict[
-            SourceKey, dict[MagnitudeKind, FilterMagnitude | None]
-        ] = {}
+        self._records: dict[SourceKey, _SourceRecord] = {}
 
         for info in self._source_infos:
             if not isinstance(info, SourceInfo):
@@ -65,13 +76,11 @@ class Sources:
                     "For an iterable, use Sources.from_list(source_infos)."
                 )
             key = self._key(info)
-            if key in self._magnitudes:
+            if key in self._records:
                 raise ValueError(
                     f"Duplicate source in observation field: {key!r}."
                 )
-            self._magnitudes[key] = {
-                kind: None for kind in MAGNITUDE_KINDS
-            }
+            self._records[key] = _SourceRecord()
 
     @staticmethod
     def _key(info: SourceInfo) -> SourceKey:
@@ -86,7 +95,7 @@ class Sources:
     def combine(cls, *collections: Sources) -> Self:
         """Combine collections while sharing their existing measurement records.
 
-        Preserve input/source order and all three result slots. Updating the
+        Preserve input/source order, result slots and binning rules. Updating the
         combined view updates the original collections, just like a selection.
         Repeated selections of the same shared record are deduplicated. Separate
         records claiming the same (field_name, source_name) raise ValueError
@@ -94,13 +103,13 @@ class Sources:
         coexist within a field; role is not part of the source identity.
         """
         infos: list[SourceInfo] = []
-        records: dict[SourceKey, dict[MagnitudeKind, FilterMagnitude | None]] = {}
+        records: dict[SourceKey, _SourceRecord] = {}
         for collection in collections:
             if not isinstance(collection, Sources):
                 raise TypeError("Each collection must be a Sources object.")
             for info in collection.source_infos:
                 key = cls._key(info)
-                record = collection._magnitudes[key]
+                record = collection._records[key]
                 if key in records:
                     if records[key] is not record:
                         raise ValueError(f"Conflicting independent source records: {key!r}.")
@@ -108,7 +117,7 @@ class Sources:
                 infos.append(info)
                 records[key] = record
         combined = cls(*infos)
-        combined._magnitudes = records
+        combined._records = records
         return combined
 
     @property
@@ -145,7 +154,7 @@ class Sources:
         coordinates = info.source_coordinate.icrs.to_string(
             "hmsdms", precision=2, pad=True, sep=":"
         )
-        results = self._magnitudes[self._key(info)]
+        results = self._records[self._key(info)].magnitudes
         statuses = ", ".join(
             f"{kind}={'undefined' if results[kind] is None else 'defined'}"
             for kind in MAGNITUDE_KINDS
@@ -181,8 +190,8 @@ class Sources:
 
     def _select(self, infos: Iterable[SourceInfo]) -> Self:
         selected = type(self)(*infos)
-        selected._magnitudes = {
-            self._key(info): self._magnitudes[self._key(info)]
+        selected._records = {
+            self._key(info): self._records[self._key(info)]
             for info in selected.source_infos
         }
         return selected
@@ -237,6 +246,45 @@ class Sources:
             if info.source_role == source_role
         )
 
+    def get_time_binning(
+        self, *, source_name: str | None = None, field_name: str | None = None,
+        filter_name: str | None = None,
+    ) -> TimeBinning | None:
+        """Return a source's rule, or None for the planner default.
+
+        With ``filter_name`` the filter's own override wins; otherwise the
+        shared default applies, so one rule can cover every filter.
+        """
+        info = self.get_info(source_name, field_name=field_name)
+        record = self._records[self._key(info)]
+        if filter_name is None:
+            return record.time_binning
+        return record.filter_binnings.get(filter_name, record.time_binning)
+
+    def set_time_binning(
+        self, spec: TimeBinning | None, *,
+        source_name: str | None = None, field_name: str | None = None,
+        filter_name: str | None = None,
+    ) -> None:
+        """Set a rule before or after image selection, or clear it with None.
+
+        Without ``filter_name`` the rule is the shared default for every filter.
+        With ``filter_name`` it overrides that filter only; passing None there
+        removes the override so the filter falls back to the shared default.
+        """
+        from ..light_curve._binning import TimeBinning
+
+        if spec is not None and not isinstance(spec, TimeBinning):
+            raise TypeError('spec must be a TimeBinning or None.')
+        info = self.get_info(source_name, field_name=field_name)
+        record = self._records[self._key(info)]
+        if filter_name is None:
+            record.time_binning = spec
+        elif spec is None:
+            record.filter_binnings.pop(filter_name, None)
+        else:
+            record.filter_binnings[filter_name] = spec
+
     @staticmethod
     def _check_kind(kind: MagnitudeKind) -> None:
         if kind not in MAGNITUDE_KINDS:
@@ -254,7 +302,7 @@ class Sources:
         """Return a source's selected result, or None when not yet defined."""
         self._check_kind(kind)
         info = self.get_info(source_name, field_name=field_name)
-        return self._magnitudes[self._key(info)][kind]
+        return self._records[self._key(info)].magnitudes[kind]
 
     def set_magnitudes(
         self,
@@ -289,7 +337,7 @@ class Sources:
                     f"Magnitude system {magnitudes.magnitude_system!r} "
                     f"is incompatible with kind={kind!r}."
                 )
-        self._magnitudes[self._key(info)][kind] = magnitudes
+        self._records[self._key(info)].magnitudes[kind] = magnitudes
 
     def show_magnitudes(
         self,
@@ -381,7 +429,7 @@ class Sources:
             writer.writerow(selected_columns)
 
         for info in self._source_infos:
-            magnitudes = self._magnitudes[self._key(info)][kind]
+            magnitudes = self._records[self._key(info)].magnitudes[kind]
             telescope = info.observation_field.telescope
             filter_names = (
                 telescope.filters() if selected_filters is None else tuple(
@@ -486,6 +534,29 @@ class Sources:
     def zero_points(self) -> DataFrame:
         """Return a copy of the current per-filter summary; values are in mag."""
         return self._get_zero_point_statistics().summary.copy(deep=True)
+
+    def save_zero_point_to(
+        self, images: str | Path | Iterable[str | Path] | ImageInput, *,
+        overwrite: bool = False,
+    ) -> tuple[Path, ...]:
+        """Save calculated zero points in the primary headers of working FITS.
+
+        Accept one path, an iterable of paths, an ImageFileCollection, or an
+        ImageCollectionGroup. Match each Light or Master Light by FILTER using
+        the standards' Telescope. Collections may also contain calibration
+        frames, which are skipped. Explicit paths must be Light or Master Light.
+        Missing zero points and conflicting cards are checked before writing.
+        Use overwrite=True to replace conflicting zero-point cards. Identical
+        cards are reused. Return the matched files, including unchanged files.
+
+        The caller selects compatible observations. This records a zero point
+        without changing pixels or applying calibration to measured magnitudes.
+        """
+        from ._zero_points import save_zero_point_to
+
+        return save_zero_point_to(
+            self._get_zero_point_statistics(), images, overwrite=overwrite,
+        )
 
     @property
     def zero_point_details(self) -> DataFrame:

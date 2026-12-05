@@ -11,8 +11,9 @@ workflow. Online solving and the legacy Sources dependency have been removed.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
-from numbers import Real
+from numbers import Integral, Real
 from pathlib import Path
 import re
 import shlex
@@ -342,7 +343,7 @@ class PlateSolving:
         radius: float = 10, extra_args: str | Sequence[str] | None = None,
         save_location: str | Path | None = None, overwrite: bool | None = None,
         executable: str | Path = 'solve-field', timeout: float | None = None,
-        ra_unit: str = 'auto',
+        ra_unit: str = 'auto', workers: int = 1,
     ) -> ImageInput:
         """Solve a batch locally, retaining the original continue-on-failure loop.
 
@@ -353,14 +354,19 @@ class PlateSolving:
         successful copies go to that directory. overwrite=None uses the
         constructor policy. Replacing files always requires explicit permission
         through overwrite=True, including when replacing an existing WCS.
+        workers is a positive integer (default 1). Larger values run independent
+        solve-field subprocesses concurrently, up to the number of selected images.
 
         Return the updated collection, retaining non-selected images. Failed
         inputs remain in the selection unchanged; inspect failed_paths and logs
         before proceeding to photometry. solved_paths lists only successful
-        outputs. The progress bar keeps its title fixed and current filename at
-        the end. Results are committed one file at a time, not as a transaction
-        for the whole batch. No online fallback or automatic threshold retries.
+        outputs in selection order. With multiple workers, the progress bar
+        advances as images finish. Each valid solution is published atomically
+        as soon as it is ready. No online fallback or automatic threshold retries.
         """
+        if isinstance(workers, bool) or not isinstance(workers, Integral) or workers < 1:
+            raise ValueError('workers must be a positive integer.')
+
         refresh(self._image_collection)
         selected = [
             path for child in children(self._image_collection)
@@ -371,7 +377,12 @@ class PlateSolving:
         replace = self._overwrite if overwrite is None else overwrite
         output = None if save_location in (None, '') else Path(save_location).expanduser().resolve()
         destinations = [path if output is None else output / path.name for path in selected]
-        check_destinations(destinations, replace)
+        resolved_destinations = [path.resolve() for path in destinations]
+        check_destinations(resolved_destinations, replace)
+        selected_paths = set(selected)
+        if any(destination != source and destination in selected_paths
+               for source, destination in zip(selected, resolved_destinations)):
+            raise ValueError('A plate solving output would overwrite another selected input.')
         solver = self._executable(executable)
         self._positive(detect_threshold, 'detect_threshold')
         self._positive(radius, 'radius')
@@ -387,22 +398,48 @@ class PlateSolving:
 
         self._solved_paths, self._failed_paths = (), {}
         replacements: dict[Path, Path] = {}
-        with tqdm(zip(selected, destinations), total=len(selected), desc='Plate solving', unit='image') as progress:
-            for source, destination in progress:
-                progress.set_postfix_str(f'Solving {source.name}')
+
+        def solve(source: Path, destination: Path) -> str | None:
+            try:
+                self.add_wcs_locally_for_file(
+                    source, radius=radius, detect_threshold=detect_threshold,
+                    extra_args=options, output_path=destination, overwrite=replace,
+                    executable=solver, timeout=timeout, ra_unit=ra_unit,
+                )
+            except (OSError, ValueError, RuntimeError) as exc:
+                return str(exc)
+            return None
+
+        def record(source: Path, destination: Path, error: str | None) -> None:
+            if error is None:
+                replacements[source] = destination
+                logger.info('WCS solved: %s', source.name)
+            else:
+                self._failed_paths[source] = error
+                logger.error('%s: local WCS solving failed: %s', source.name, error)
+
+        jobs = list(zip(selected, destinations))
+        progress_options = dict(total=len(jobs), desc='Plate solving', unit='image')
+        if workers == 1 or len(jobs) == 1:
+            with tqdm(jobs, **progress_options) as progress:
+                for source, destination in progress:
+                    progress.set_postfix_str(f'Solving {source.name}')
+                    record(source, destination, solve(source, destination))
+        else:
+            with tqdm(**progress_options) as progress:
+                executor = ThreadPoolExecutor(max_workers=min(int(workers), len(jobs)))
                 try:
-                    self.add_wcs_locally_for_file(
-                        source, radius=radius, detect_threshold=detect_threshold,
-                        extra_args=options, output_path=destination, overwrite=replace,
-                        executable=solver, timeout=timeout, ra_unit=ra_unit,
-                    )
-                except (OSError, ValueError, RuntimeError) as exc:
-                    self._failed_paths[source] = str(exc)
-                    logger.error('%s: local WCS solving failed: %s', source.name, exc)
-                else:
-                    replacements[source] = destination
-                    self._solved_paths += (destination,)
-                    logger.info('WCS solved: %s', source.name)
+                    pending = {executor.submit(solve, *job): job for job in jobs}
+                    for future in as_completed(pending):
+                        source, destination = pending[future]
+                        record(source, destination, future.result())
+                        progress.set_postfix_str(f'Finished {source.name}')
+                        progress.update()
+                finally:
+                    executor.shutdown(wait=True, cancel_futures=True)
+
+        self._solved_paths = tuple(replacements[path] for path in selected if path in replacements)
+        self._failed_paths = {path: self._failed_paths[path] for path in selected if path in self._failed_paths}
 
         self._image_collection = rebuild(self._image_collection, replacements=replacements)
         logger.info('Local plate solving: %d solved, %d failed.', len(self._solved_paths), len(self._failed_paths))

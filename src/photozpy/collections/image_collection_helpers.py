@@ -2,8 +2,8 @@
 Helper functions for working with ccdproc.ImageFileCollection objects.
 
 This module contains operations performed on image collections, while
-ImageCollectionGroup remains a lightweight container for one or more
-directory-backed ImageFileCollection objects.
+ImageCollectionGroup remains a lightweight container for collections organized
+by directory.
 
 Design principles
 -----------------
@@ -23,9 +23,8 @@ Design principles
    treated as a live directory view that automatically discovers later-created
    FITS products.
 
-3. ImageCollectionGroup is intended to contain primary directory-backed
-   collections. Group-level filtering therefore returns directory-labelled
-   snapshot selections instead of another ImageCollectionGroup.
+3. Group-level filtering returns an ImageCollectionGroup of snapshot
+   selections, preserving the source directory boundaries.
 
 4. This module does not modify FITS files, delete files from disk, or manually
    mutate ImageFileCollection internal state.
@@ -51,12 +50,6 @@ class NoMatchingImagesError(ValueError):
     """
     Raised when FITS-header filtering selects no images.
     """
-
-
-GroupCollectionPairs: TypeAlias = tuple[
-    tuple[Path, ImageFileCollection],
-    ...,
-]
 
 
 __all__ = [
@@ -253,7 +246,14 @@ def filter_image_collection(
             "filter_image_collection() requires at least one header criterion."
         )
 
-    criteria_combinations = _expand_header_criteria(header_criteria)
+    return _filter_snapshot(collection, _expand_header_criteria(header_criteria))
+
+
+def _filter_snapshot(
+    collection: ImageFileCollection,
+    criteria_combinations: tuple[dict[str, object], ...],
+) -> ImageFileCollection:
+    """Select files using criteria already expanded for one or more collections."""
 
     matched_filenames: set[str] = set()
 
@@ -281,7 +281,7 @@ def filter_image_collection(
 def filter_image_collection_group(
     group: ImageCollectionGroup,
     **header_criteria: object,
-) -> GroupCollectionPairs:
+) -> ImageCollectionGroup:
     """
     Filter each child collection in a group independently.
 
@@ -296,12 +296,17 @@ def filter_image_collection_group(
 
     Returns
     -------
-    tuple[tuple[pathlib.Path, ccdproc.ImageFileCollection], ...]
-        Ordered ``(directory, selected_collection)`` pairs.
+    ImageCollectionGroup
+        A new group of snapshot collections, in source order. Only children
+        with matches are included. Each child preserves the input file order
+        and refreshes headers only for its selected filenames.
 
-        The result is deliberately not an ImageCollectionGroup. Each selected
-        collection is a snapshot selection rather than a primary directory-
-        backed collection that should be refreshed to discover new FITS files.
+    Raises
+    ------
+    ValueError
+        If no header criteria are supplied.
+    NoMatchingImagesError
+        If no images match in the entire group.
 
     Examples
     --------
@@ -310,21 +315,26 @@ def filter_image_collection_group(
     ...     imagetyp="LIGHT",
     ... )
 
-    >>> for directory, light_collection in selections:
+    >>> for directory, light_collection in selections.items():
     ...     print(directory, len(light_collection.files))
     """
     _validate_image_collection_group(group)
-
-    return tuple(
-        (
-            directory,
-            filter_image_collection(
-                collection,
-                **header_criteria,
-            ),
+    if not header_criteria:
+        raise ValueError(
+            "filter_image_collection_group() requires at least one header criterion."
         )
-        for directory, collection in group.items()
-    )
+
+    criteria_combinations = _expand_header_criteria(header_criteria)
+    selections = []
+    for collection in group:
+        try:
+            selections.append(_filter_snapshot(collection, criteria_combinations))
+        except NoMatchingImagesError:
+            continue
+
+    if not selections:
+        raise NoMatchingImagesError("No FITS files matched in the image collection group.")
+    return ImageCollectionGroup.from_collections(selections)
 
 
 def get_header_values(
