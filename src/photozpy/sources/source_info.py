@@ -51,6 +51,7 @@ class SourceInfo:
     observation_field: ObservationField
 
     def __post_init__(self) -> None:
+        """Validate the source name, role, coordinate, and observation field."""
 
         # a lot of input checks
         if not isinstance(self.source_name, str):

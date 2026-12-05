@@ -207,8 +207,8 @@ class Photometry():
             Consistency threshold between the mean and median
             background values, expressed as a fraction of the
             sigma-clipped per-pixel RMS of the annulus. If
-            |mean − median| > tolerance × sigma_ann, a warning
-            is raised (default = 0.1).
+            the absolute mean–median difference exceeds this threshold,
+            a warning is raised (default = 0.1).
 
         mask : numpy.ndarray of bool or None, optional
             Invalid image pixels to exclude from annulus statistics. The
@@ -294,32 +294,35 @@ class Photometry():
         Estimate the error of the source aperture sum in the average-stacked image.
 
         It has three terms:
+
         1. Shot-noise variance from all electrons that actually landed inside the aperture (source + sky).
         2. Readout noise from reading the source aperture pixels.
         3. Error propagation from the background subtraction from the background annulus.
 
-        The variance in the average-stacked image (in electrons) is：
+        The variance in the average-stacked image uses electron counts:
 
-        \sigma_{e,\mathrm{ap,avg}}^2 =
-        \frac{1}{N_{\rm com}}\left[
-            c_{e,\rm ap}
-          + N_{\mathrm{ap}}\sigma_{\mathrm{readout}}^2
-          + \frac{N_{\mathrm{ap}}^2}{N_{\mathrm{ann}}}
-            \big(\hat{b}_{e,\mathrm{ann}} + \sigma_{\mathrm{readout}}^2\big)
-        \right].
+        .. math::
 
+           \sigma_{e,\mathrm{ap,avg}}^2 =
+           \frac{1}{N_{\rm com}}\left[
+               c_{e,\rm ap}
+             + N_{\mathrm{ap}}\sigma_{\mathrm{readout}}^2
+             + \frac{N_{\mathrm{ap}}^2}{N_{\mathrm{ann}}}
+               \big(\hat{b}_{e,\mathrm{ann}} + \sigma_{\mathrm{readout}}^2\big)
+           \right].
 
-        Final error equation for backgroud-only case:
-        \sigma^2_{e, \rm UL,avg} =
-        \frac{1}{N_{\rm com}}\left[
-            N_{\rm ap}\,\hat b_{e,\rm ann}  %shotnoise term
-          + N_{\mathrm{ap}}\sigma_{\mathrm{readout}}^2
-          + \frac{N_{\mathrm{ap}}^2}{N_{\mathrm{ann}}}
-            \big(\hat{b}_{e,\mathrm{ann}} + \sigma_{\mathrm{readout}}^2\big)
-        \right].
+        For a background-only upper limit, the shot-noise term uses the
+        estimated sky counts in the aperture:
 
+        .. math::
 
-        For derivation, see Aperture Photometry Error Estimation and Upper Limits in SiYuan note.
+           \sigma^2_{e,\rm UL,avg} =
+           \frac{1}{N_{\rm com}}\left[
+               N_{\rm ap}\,\hat b_{e,\rm ann}
+             + N_{\mathrm{ap}}\sigma_{\mathrm{readout}}^2
+             + \frac{N_{\mathrm{ap}}^2}{N_{\mathrm{ann}}}
+               \big(\hat{b}_{e,\mathrm{ann}} + \sigma_{\mathrm{readout}}^2\big)
+           \right].
 
         Parameters
         ----------
@@ -335,6 +338,8 @@ class Photometry():
             Mean background in ADU/pix.
         aperture_counts : astropy.units.Quantity
             Total source+sky counts inside the aperture in ADU.
+        n_com : float
+            Number of exposures in the average stack.
 
         """
 
@@ -509,6 +514,7 @@ class Photometry():
 
     @staticmethod
     def region2aperture(regions):
+        """Convert homogeneous sky circles or sky annuli to a Photutils aperture."""
 
         if isinstance(regions[0], CircleSkyRegion):
             if len(regions) > 1:
@@ -797,8 +803,10 @@ class Photometry():
 
 
 class SwiftPhotometry():
+    """Measure Swift/UVOT images with the legacy UVOT photometry workflow."""
 
     def __init__(self, image_collection, source_catalog=None):
+        """Store the input UVOT image collections and optional source catalog."""
 
         if isinstance(image_collection, ImageFileCollection):
             self._mcollection = mImageFileCollection(

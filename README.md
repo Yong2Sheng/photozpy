@@ -2,6 +2,9 @@
 
 A Python pipeline for photometry and photo-z–related analysis (Swift/UVOT + SARA images).
 
+[Read the documentation](https://yong2sheng.github.io/photozpy/) for installation,
+workflow tutorials, and the Python API reference.
+
 ## Recommended workflow
 
 - Use **conda** to manage Python dependencies.
@@ -341,6 +344,25 @@ already saved in the FITS headers. Each field and filter needs a common zero
 point, magnitude system and exposure time because the instrumental magnitudes
 use net counts. Error bars use the source measurement error, and the table
 retains upper-limit and rejection flags.
+
+## Documentation
+
+Read the [online documentation](https://yong2sheng.github.io/photozpy/) or start
+from the [Sphinx documentation source](docs/index.rst).
+
+To build both languages locally, activate the photozpy Conda environment with
+the editable package installed. Install `pandoc` in that environment for notebook
+rendering, then run:
+
+```bash
+python -m pip install -r docs/requirements.txt
+python docs/build.py docs/_build/html
+python -m http.server --directory docs/_build/html 8000
+```
+
+Open http://localhost:8000. GitHub Actions builds the documentation on branch
+pushes and pull requests into `develop`. With **GitHub Actions** selected as the
+Pages source, successful builds on `develop` publish to GitHub Pages.
 
 ## Testing
 

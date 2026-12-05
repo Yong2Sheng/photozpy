@@ -350,8 +350,10 @@ class ImageCollectionGroup:
 
     @property
     def directories(self) -> tuple[Path, ...]:
+        """Return the directory of each child collection in group order."""
         return self._directories
 
     @property
     def collections(self) -> tuple[ImageFileCollection, ...]:
+        """Return the child CCDProc collections in group order."""
         return self._collections

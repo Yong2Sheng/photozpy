@@ -40,6 +40,7 @@ class DS9Adapter:
         software_name: str = "ds9",
         reset_scale_on_load: bool = False,
     ) -> None:
+        """Discover XPA commands and configure the DS9 target and display scaling."""
         self.software_name: str = software_name
         self.commands: XPACommands = find_xpa_commands()
         self.reset_scale_on_load: bool = reset_scale_on_load
@@ -64,6 +65,7 @@ class DS9Adapter:
         the DS9 application open when the comparison controls are closed.
         """
         def ready() -> bool:
+            """Return whether the target replies with a DS9 version."""
             try:
                 version = self.get('version')
                 return bool(version) and 'XPA$ERROR' not in version

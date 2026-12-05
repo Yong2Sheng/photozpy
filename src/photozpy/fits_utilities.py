@@ -162,6 +162,7 @@ def get_wcs(
     fits_path: Path | str,
     hdu_index: int = 0,
 ) -> WCS:
+    """Read the WCS from a FITS HDU or raise if it lacks usable celestial coordinates."""
 
     # check is WCS is already solved
     if not has_wcs(fits_path, hdu_index=hdu_index):

@@ -25,8 +25,10 @@ import matplotlib.pyplot as plt
 
 
 class SourceDetection():
+    """Detect and centroid sources in a selected set of optical FITS images."""
 
     def __init__(self, image_collection):
+        """Refresh the CCDProc collection used for source detection."""
 
         # refresh the full collection
         self._image_collection = CollectionManager.refresh_collection(
@@ -76,6 +78,7 @@ class SourceDetection():
     def find_centroids(self, method="median", image_type="Master Light",
                        std_clip_threshold=3, local_peak_detection_threshold=10, fit_box_size=41, centroid_function=centroid_com,
                        show_whole_image=False, show_individual_sources=False, verbose=False):
+        """Return selected FITS paths and per-image centroids after peak detection."""
 
         # refresh the full collection to make sure it includes all the newly
         # generated images (Master Light)

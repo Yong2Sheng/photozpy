@@ -1,0 +1,12 @@
+.wy-side-nav-search .documentation-languages a {
+    color: #fff;
+}
+
+.wy-side-nav-search .documentation-languages a[aria-current="true"] {
+    font-weight: 700;
+}
+
+.wy-side-nav-search .documentation-languages a:hover,
+.wy-side-nav-search .documentation-languages a:focus-visible {
+    text-decoration: underline;
+}

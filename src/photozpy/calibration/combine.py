@@ -74,6 +74,7 @@ class Combine:
         *,
         overwrite: bool = False,
     ) -> None:
+        """Select input frames, optional telescope metadata, and an overwrite policy."""
         children(image_collection)
         if telescope is not None and not isinstance(telescope, Telescope):
             raise TypeError('telescope must be a refactored Telescope or None.')

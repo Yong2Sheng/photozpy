@@ -90,6 +90,7 @@ class Artifacts:
     """
 
     def __init__(self, image_collection: ImageInput, *, overwrite: bool = False) -> None:
+        """Select the FITS collection and set the default overwrite policy."""
         children(image_collection)
         self._image_collection: ImageInput = image_collection
         self._overwrite: bool = overwrite
@@ -392,7 +393,7 @@ class Artifacts:
         Parameters
         ----------
         plot_mask : bool, optional
-            Save *_cr_mask.png beside each output, using a fixed grayscale
+            Save ``*_cr_mask.png`` beside each output, using a fixed grayscale
             range: black=0 (unmasked), white=1 (masked). Default is False.
             This PNG setting is independent of the DS9 preview option.
         save_location : str, Path, or None, optional

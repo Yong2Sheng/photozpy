@@ -14,6 +14,7 @@ import numpy as np
 
 
 class mImageFileCollection():
+    """Wrap one or more CCDProc FITS collections for legacy workflows."""
 
     def __init__(self, image_dir=None, keywords=None,
                  find_fits_by_reading=False,
@@ -70,6 +71,7 @@ class mImageFileCollection():
                 self.mcollection += [_mcollection]
 
     def __getitem__(self, index):
+        """Return the child collection at the given index."""
 
         if self.ncollection == 1:
             if index != 0:
@@ -142,6 +144,7 @@ class mImageFileCollection():
 
     @property
     def shape(self):
+        """Return the number of child image collections."""
 
         return self.ncollection
 

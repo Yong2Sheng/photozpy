@@ -69,6 +69,7 @@ class PlateSolving:
     """
 
     def __init__(self, image_collection: ImageInput, *, overwrite: bool = False) -> None:
+        """Select the FITS collection and set the default overwrite policy."""
         children(image_collection)
         self._image_collection: ImageInput = image_collection
         self._overwrite: bool = overwrite
@@ -400,6 +401,7 @@ class PlateSolving:
         replacements: dict[Path, Path] = {}
 
         def solve(source: Path, destination: Path) -> str | None:
+            """Solve one image and return its failure message, if any."""
             try:
                 self.add_wcs_locally_for_file(
                     source, radius=radius, detect_threshold=detect_threshold,
@@ -411,6 +413,7 @@ class PlateSolving:
             return None
 
         def record(source: Path, destination: Path, error: str | None) -> None:
+            """Record an image's solved destination or failure message."""
             if error is None:
                 replacements[source] = destination
                 logger.info('WCS solved: %s', source.name)

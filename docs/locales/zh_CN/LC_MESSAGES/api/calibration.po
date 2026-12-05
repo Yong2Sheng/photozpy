@@ -1,0 +1,12 @@
+msgid "FITS collections and reduction"
+msgstr "FITS 图像集合与归算"
+
+msgid ""
+"For direct FITS access and WCS helpers such as :func:`~photozpy.fits_utilities.get_wcs`, "
+"see :doc:`fits_utilities`."
+msgstr ""
+"直接读写 FITS 以及 :func:`~photozpy.fits_utilities.get_wcs` 等 WCS 工具函数见 "
+":doc:`fits_utilities`。"
+
+msgid "See :doc:`image_collections` for filtering, refreshing, and reading headers."
+msgstr "筛选、刷新和读取 FITS 头的方法见 :doc:`image_collections`。"

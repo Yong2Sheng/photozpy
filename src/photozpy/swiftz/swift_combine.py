@@ -19,6 +19,7 @@ import shutil
 
 
 class SwiftCombine():
+    """Combine Swift/UVOT images using the legacy image-collection workflow."""
 
     def __init__(self, image_collection, telescope):
         """

@@ -108,6 +108,7 @@ class Registration:
         *,
         overwrite: bool = False,
     ) -> None:
+        """Select the FITS images and optional telescope configuration for registration."""
         children(image_collection)
         if telescope is not None and not isinstance(telescope, Telescope):
             raise TypeError('telescope must be a refactored Telescope or None.')
@@ -354,6 +355,7 @@ class Registration:
 
     @staticmethod
     def _matching_failure(exc: Exception) -> bool:
+        """Identify failures eligible for an alternate source-matching attempt."""
         return isinstance(exc, MaxIterError) or (
             isinstance(exc, ValueError)
             and str(exc).startswith('Reference stars in ')
@@ -405,6 +407,7 @@ class Registration:
         plan: _RegistrationPlan, *, min_area: int, candidates: Sequence[float],
         smoothing_sigma: float, overwrite: bool,
     ) -> None:
+        """Reuse compatible results or try field-wide smoothing after native matching fails."""
         mode = Registration._fallback_reuse_mode(plan, smoothing_sigma)
         if mode is not None:
             Registration._Register_images(

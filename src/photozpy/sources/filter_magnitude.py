@@ -83,6 +83,7 @@ class FilterMagnitude:
         errors: Sequence[float] | u.Quantity | None = None,
         significance: Sequence[float] | None,
     ) -> None:
+        """Validate telescope filters and build a magnitude table with errors and significance."""
 
         self.telescope = telescope
         self.magnitude_system = magnitude_system

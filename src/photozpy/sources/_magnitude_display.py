@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 
 def _tsv(rows: list[list[str]]) -> str:
+    """Serialize spreadsheet rows as tab-separated text."""
     buffer = StringIO()
     writer = csv.writer(buffer, delimiter="\t", lineterminator="\n")
     for row in rows:
@@ -25,6 +26,7 @@ def _tsv(rows: list[list[str]]) -> str:
 
 
 def _copy_box(label: str, value: str, rows: int) -> str:
+    """Render a read-only text area and clipboard button for a spreadsheet payload."""
     # A real text field isolates selection from all surrounding columns.
     # Selection and Cmd/Ctrl+C also work when notebook scripts are disabled.
     return (
@@ -45,6 +47,7 @@ def _copy_box(label: str, value: str, rows: int) -> str:
 
 
 def _number(result, filter_name: str, column: str) -> float:
+    """Read a numeric magnitude-table cell, using NaN for a missing result."""
     if result is None:
         return math.nan
     row = result.qtable[result.filter_names.index(filter_name)]
@@ -53,6 +56,7 @@ def _number(result, filter_name: str, column: str) -> float:
 
 
 def _text(value: float, precision: int = 4) -> str:
+    """Format a finite number or leave the spreadsheet cell blank."""
     return f"{value:.{precision}f}" if math.isfinite(value) else ""
 
 
@@ -139,6 +143,7 @@ def google_sheets_html(
 
 
 def show_google_sheets(sources, kind, filters, columns) -> None:
+    """Display notebook controls for copying magnitude results into a spreadsheet."""
     from IPython.display import HTML, display
 
     display(HTML(google_sheets_html(sources, kind, filters, columns)))

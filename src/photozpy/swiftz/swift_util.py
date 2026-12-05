@@ -19,6 +19,7 @@ import astropy.units as u
 
 
 class SwiftDownload():
+    """Query, download, and organize Swift/UVOT image products."""
 
     def __init__(self, download_dir):
         """

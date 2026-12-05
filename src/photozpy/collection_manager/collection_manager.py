@@ -18,8 +18,10 @@ from astropy.io import fits
 
 
 class CollectionManager():
+    """Provide legacy helpers for filtering and refreshing CCDProc image collections."""
 
     def __init__(self):
+        """Create a stateless collection manager."""
 
         pass
 

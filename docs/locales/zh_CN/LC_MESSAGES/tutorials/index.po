@@ -1,0 +1,5 @@
+msgid "Tutorials"
+msgstr "教程"
+
+msgid "Each page links to its original notebook file for use in Jupyter."
+msgstr "每个页面都提供原始 notebook 文件的下载链接，可在 Jupyter 中打开。"

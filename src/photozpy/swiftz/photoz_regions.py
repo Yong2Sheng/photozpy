@@ -29,6 +29,7 @@ warnings.simplefilter("ignore", UserWarning)
 
 
 class PhotozRegions():
+    """Generate DS9 regions for sources in the legacy Swift photometry workflow."""
 
     def __init__(self, image_collection, telescope, source_catalog_path):
         """
@@ -422,8 +423,10 @@ class PhotozRegions():
 
 
 class CCD_Regions():
+    """Generate regions for CCD images using the legacy photometry workflow."""
 
     def __init__(self, image_collection, sources):
+        """Store the FITS image collections and sources used to generate regions."""
 
         # switch image_collection from ImageFileCollection to
         # mImageFileCollection to make it standard for the pipeline
@@ -590,15 +593,22 @@ def generate_region_files(region_save_dir, field_name, source_name, filter_name,
 def get_centroids(sky_coords=None, pixel_coords=None, image_path=None, hdu=None, array_data=None, image_wcs=None, filter_name=None,
                   niters=3, return_type="pix_coord", box_size=51, verbose=False, centroid_method=centroid_quadratic):
     """
-    Find the centroids of the sources via the i
+    Refine source centroids on a background-subtracted image.
 
     Parameters
     ----------
     sky_coords : astropy.coordinates.SkyCoord
-        The sky coordinates of
+        Initial sky coordinates, converted to pixel coordinates using the image WCS.
+    pixel_coords : numpy.ndarray, optional
+        Initial pixel coordinates in columns x and y, used when sky coordinates
+        are omitted.
+    return_type : {"pix_coord", "sky_coord"}, optional
+        Coordinate representation to return. The default is ``"pix_coord"``.
 
     Returns
     -------
+    numpy.ndarray or astropy.coordinates.SkyCoord
+        Fitted centroids in the requested coordinate representation.
     """
 
     hdu = 1 if hdu is None else hdu
@@ -690,6 +700,7 @@ def plot_regions(image_path=None, hdu=1, image_array_data=None, image_wcs=None, 
                  additional_coords=None, additional_coords_labels=None,
                  image_cutout=["full_image", 100, 20, 120], aladin_stretch=3000, data_strentch=3000, save_dir=None, save_image=False):
     """
+    Plot source and background regions on an image with celestial WCS.
 
     Parameters
     ----------

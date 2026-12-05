@@ -29,6 +29,7 @@ class LocalBackgroundOptions:
     stability_tolerance: float = 1.0
 
     def __post_init__(self):
+        """Validate masking thresholds, area requirements, and stability settings."""
         if not isinstance(self.mask_neighbors, bool):
             raise ValueError('mask_neighbors must be boolean.')
         for name in ('detection_sigma', 'mask_growth_fwhm', 'stability_tolerance'):
@@ -58,6 +59,7 @@ class _LocalBackground:
     """Detect once per image, then compute independent local annulus statistics."""
 
     def __init__(self, data, invalid, fwhm, options):
+        """Prepare image masks and distances to detected sources when requested."""
         self.data = data
         self.invalid = invalid
         self.options = options
@@ -86,6 +88,7 @@ class _LocalBackground:
             )
 
     def statistics(self, annulus, clip_sigma, growth):
+        """Measure sigma-clipped annulus statistics and check the surviving area."""
         mask = self.invalid
         if self.distance is not None:
             mask = mask | (self.distance <= growth * self.fwhm)

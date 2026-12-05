@@ -182,6 +182,7 @@ class ImageReviewer:
         self._debug(self.error_message)
 
     def _require_local_gui(self) -> None:
+        """Require that the calling process owns the review window."""
         if self._isolated:
             raise RuntimeError(
                 "Use the buttons in the isolated review window; "
@@ -202,6 +203,7 @@ class ImageReviewer:
         temporary.replace(self._state_path)
 
     def _restore_state(self, state: dict) -> None:
+        """Restore progress and rejected paths from the review worker checkpoint."""
         self.index = state["index"]
         self.history = list(state["history"])
         self.rejected = [Path(path) for path in state["rejected"]]

@@ -39,6 +39,7 @@ class RegionReviewer(ImagePreviewer):
         isolated: bool | None = None,
         sync_deletions: bool = False,
     ) -> None:
+        """Queue region sessions and set whether deletions propagate across filters."""
         self.sessions = tuple(sessions)
         self.sync_deletions = sync_deletions
         self._display_group: tuple | None = None

@@ -53,6 +53,7 @@ class PhotometryRegions:
     """
 
     def __init__(self, root: Path, manifest: Path, state: dict) -> None:
+        """Bind a saved region manifest and its state to the working directory."""
         self.root = root.expanduser().resolve()
         self.manifest_path = manifest
         self._state = state
@@ -157,6 +158,7 @@ class PhotometryRegions:
 
     @classmethod
     def _bin_region_paths(cls, root: Path, header: fits.Header, sources: Sources, bin_id: int):
+        """Return the aperture, background, and manifest paths for a time bin."""
         directory, stem, _ = cls._output_layout(header, sources)
         if isinstance(bin_id, bool) or not isinstance(bin_id, int) or bin_id < 0:
             raise ValueError('bin_id must be a nonnegative integer.')
@@ -533,6 +535,7 @@ class PhotometryRegions:
                 try:
 
                     def locate(position, function):
+                        """Accept a centroid only when its fit, shift, and pixel mask pass validation."""
                         with warnings.catch_warnings(record=True) as messages:
                             warnings.simplefilter("always")
                             xx, yy = centroid_sources(
@@ -835,6 +838,7 @@ class PhotometryRegionCollection:
     """
 
     def __init__(self, sessions: list[PhotometryRegions]) -> None:
+        """Keep the input region sessions in review order."""
         self.sessions = tuple(sessions)
 
     def __len__(self) -> int:

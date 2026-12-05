@@ -5,9 +5,6 @@ identifies catalog standards, reviews per-image aperture/background regions in
 DS9, measures standard and science sources together, then estimates zero points
 and calibrates the targets. The catalog query alone does not measure flux.
 
-For a Chinese notebook-authoring checklist and the validated SARA cell sequence,
-see [Photometry_Notebook_Memo.md](Photometry_Notebook_Memo.md).
-
 ## Choose the science-image combination method
 
 The default `Combine` recipe remains sigma-clipped average. Registered science
