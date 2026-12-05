@@ -232,6 +232,11 @@ prompted. Additional tutorials and module notes are under
 
 ## Light curve binning
 
+The [Light Curve Analysis Pipeline](docs/tutorials/Light_Curve_Analysis_Pipeline.ipynb)
+notebook walks through calibration, standard-star zero points, time binning,
+and reviewed time-series photometry. Set the observation and catalog paths
+before running the example.
+
 `LightCurvePlan` is the only public entry point: `LightCurvePlan.plan_light_curve`
 builds the plan, `LightCurvePlan.edit_time_binning` opens the interactive rule
 editor, `plan.preview()` draws the timelines, and `plan.write` /

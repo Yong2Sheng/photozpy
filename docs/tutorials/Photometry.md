@@ -79,7 +79,7 @@ catalog from the previous analysis. The AB label follows the metadata of this
 compiled catalog; no AB/Vega conversion or passband transformation is performed.
 
 ```python
-catalog_dir = Path("/Users/yong/Desktop/Research/Photozpy/Compiled_Standard_Stars")
+catalog_dir = Path("path/to/Compiled_Standard_Stars")
 catalog_path = catalog_dir / "Smith_Southern_Sky.h5"
 standard_star = StandardStarCatalog(catalog_path=catalog_path)
 standard_star.print_metadata()
