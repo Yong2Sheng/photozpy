@@ -60,7 +60,7 @@ def _figure(plan: LightCurvePlan):
     rows = plan.summary
     with plt.ioff():
         figure, axes = plt.subplots(len(rows), 1, squeeze=False,
-                                   figsize=(10, 3.1 * len(rows)), layout='constrained')
+                                    figsize=(10, 3.1 * len(rows)), layout='constrained')
     for axis, row in zip(axes[:, 0], rows):
         field, source = row['field_name'], row['source_name']
         origin = plan.exposures['midpoint'][plan.exposures['field_name'] == field][0]

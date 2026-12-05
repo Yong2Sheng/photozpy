@@ -119,20 +119,45 @@ def test_light_curve_measures_single_and_stacked_bins_using_fits_zero_point(tmp_
         assert select(images, IMTYPE='Master Light') == masters
     assert fits.getval(masters[0], 'NCOMBINE') == 2
     assert 'NCOMBINE' not in fits.getheader(exposures[-1])
+    with pytest.raises(ValueError, match='workers must be a positive integer'):
+        plan.prepare_regions(target, root=tmp_path, workers=True)
     with pytest.raises(ValueError, match='measure FWHM'):
-        plan.prepare_photometry(target, root=tmp_path)
+        plan.prepare_regions(target, root=tmp_path, workers=2)
+    assert not list((tmp_path / 'photometry' / 'regions').rglob('*_bin_*'))
     fits.setval(masters[0], 'FWHM', value=3.0)
-    regions = plan.prepare_photometry(target, root=tmp_path)
-    assert regions.sessions[1].image_path == exposures[-1]
+    with pytest.raises(FileNotFoundError, match='Missing saved regions for bin'):
+        plan.measure_photometry(target, root=tmp_path)
+    serial = plan.prepare_regions(target, root=tmp_path)
+    serial_outputs = {
+        path: path.read_bytes()
+        for session in serial.sessions
+        for path in (session.aperture_path, session.background_path, tmp_path / session.manifest_path)
+    }
+    with pytest.raises(FileExistsError):
+        plan.prepare_regions(target, root=tmp_path, workers=2)
+    assert {path: path.read_bytes() for path in serial_outputs} == serial_outputs
+
+    regions = plan.prepare_regions(target, root=tmp_path, workers=2, overwrite=True)
+    assert [session.bin_id for session in regions.sessions] == [0, 1]
+    assert [session.image_path for session in regions.sessions] == [masters[0], exposures[-1]]
+    assert {path: path.read_bytes() for path in serial_outputs} == serial_outputs
     assert len({session.manifest_path for session in regions.sessions}) == 2
     with pytest.raises(ValueError, match='Complete region review'):
         plan.measure_photometry(target, regions)
+    with pytest.raises(ValueError, match='Complete region review'):
+        plan.measure_photometry(target, root=tmp_path)
     for session in regions.sessions:
         session.save_review(
             'image\ncircle(31,31,3) # tag={id:variable} tag={aperture}\n'
             'annulus(66,66,6,9) # tag={id:variable} tag={background}\n'
         )
     curve = plan.measure_photometry(target, regions)
+    reviewed_outputs = {path: path.read_bytes() for path in serial_outputs}
+    remeasured = plan.measure_photometry(target, root=tmp_path)
+    assert list(remeasured['bin_id']) == list(curve['bin_id'])
+    assert list(remeasured['status']) == list(curve['status'])
+    np.testing.assert_allclose(remeasured['magnitude'].value, curve['magnitude'].value)
+    assert {path: path.read_bytes() for path in reviewed_outputs} == reviewed_outputs
     assert list(curve['bin_id']) == [0, 1]
     assert list(curve['n_exposures']) == [2, 1]
     assert list(curve['magnitude_system']) == ['Vega', 'Vega']

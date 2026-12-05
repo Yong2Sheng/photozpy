@@ -86,29 +86,42 @@ class LightCurvePlan:
 
         return prepare_bin_images(self, sources, root=Path(root), overwrite=overwrite)
 
-    def prepare_photometry(
-        self, sources: Sources, *, root: str | Path, overwrite: bool = False,
+    def prepare_regions(
+        self, sources: Sources, *, root: str | Path, overwrite: bool = False, workers: int = 1,
     ) -> PhotometryRegionCollection:
-        """Generate reviewable regions after the bin images have WCS and FWHM.
+        """Write a target aperture and background annulus for each occupied bin.
 
-        Use the original exposure for each single-frame bin and the product
-        of ``prepare_bin_images`` for each multi-frame bin.
+        Generate DS9 region files and a review manifest under
+        ``root/photometry/regions/``. Use the WCS and FWHM of the original
+        exposure for a single-frame bin or of the stack from
+        ``prepare_bin_images`` for a multi-frame bin. Set ``workers`` to a
+        positive integer to control concurrent bin processing (default 1).
+        The progress bar counts completed bins, and the returned collection
+        follows plan order. Completed files remain if the batch is interrupted.
+        Review the collection before calling ``measure_photometry``.
         """
-        from ._measurements import prepare_photometry
+        from ._measurements import prepare_regions
 
-        return prepare_photometry(self, sources, root=Path(root), overwrite=overwrite)
+        return prepare_regions(self, sources, root=Path(root), overwrite=overwrite, workers=workers)
 
     def measure_photometry(
-        self, sources: Sources, regions: PhotometryRegionCollection, *, require_review: bool = True,
+        self, sources: Sources, regions: PhotometryRegionCollection | None = None, *,
+        root: str | Path | None = None, require_review: bool = True,
     ) -> QTable:
         """Return one timestamped measurement per occupied bin using FITS zero points.
 
+        Pass ``root`` to reuse regions saved in the analysis directory, or
+        pass an existing region collection. Saved review decisions are used
+        in both cases. Region files are read without regenerating them.
         The reported error is the instrumental measurement error. Upper limits
         and rejected measurements retain their flags and status.
         """
         from ._measurements import measure_photometry
 
-        return measure_photometry(self, sources, regions, require_review=require_review)
+        return measure_photometry(
+            self, sources, regions, root=None if root is None else Path(root),
+            require_review=require_review,
+        )
 
     def write(self, directory: str | Path) -> None:
         """Write all tables to a new directory as precision-preserving ECSV."""
@@ -369,8 +382,8 @@ def _build_plan(
         bins=_table(bin_rows, identity | {'filter': str, 'bin_id': int, 'start': Time, 'end': Time,
                                           'n_exposures': int}),
         groups=_table(group_rows, identity | {'bin_id': int, 'filter': str, 'n_exposures': int,
-                                               'first_open': Time, 'last_close': Time, 'time': Time,
-                                               'exptime_sum': u.s, 'span': u.s, 'gap': u.s}),
+                                              'first_open': Time, 'last_close': Time, 'time': Time,
+                                              'exptime_sum': u.s, 'span': u.s, 'gap': u.s}),
         summary=_table(summary_rows, identity | {'mode': str, 'n_exposures': int, 'n_bins': int,
                                                  'n_empty': int, 'n_unassigned': int, 'n_groups': int}),
     )
@@ -381,4 +394,3 @@ def _by_band(selected) -> dict:
     for item in selected:
         grouped.setdefault(item.band, []).append(item)
     return grouped
-

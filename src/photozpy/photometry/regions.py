@@ -14,6 +14,7 @@ import re
 import tempfile
 import warnings
 
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.stats import SigmaClip
 from astropy.wcs import WCS
@@ -31,6 +32,9 @@ from regions import (
 
 from ..sources import Sources
 from ..calibration._calibration_io import ImageInput, children, select
+
+
+_RegionSource = tuple[str, str, SkyCoord]
 
 
 class PhotometryRegions:
@@ -378,6 +382,23 @@ class PhotometryRegions:
         They do not indicate whether all stack exposures contributed to a pixel.
         Image data, SourceInfo, and magnitude results are never modified.
         """
+        session, region_sources = cls._prepare_generation(
+            image_path, sources, root=root, aperture_scaling=aperture_scaling,
+            inner_annulus_scaling=inner_annulus_scaling,
+            outer_annulus_scaling=outer_annulus_scaling, box_size=box_size,
+            max_centroid_shift=max_centroid_shift, bin_id=bin_id,
+        )
+        return session._generate_regions(region_sources, overwrite=overwrite)
+
+    @classmethod
+    def _prepare_generation(
+        cls, image_path: str | Path, sources: Sources, *, root: str | Path,
+        aperture_scaling: float = 3.0, inner_annulus_scaling: float = 5.0,
+        outer_annulus_scaling: float = 8.0, box_size: int = 19,
+        max_centroid_shift: float | None = None, bin_id: int | None = None,
+        header: fits.Header | None = None,
+    ) -> tuple[PhotometryRegions, tuple[_RegionSource, ...]]:
+        """Resolve the output layout and source coordinates before opening image data."""
         scales = np.asarray(
             [aperture_scaling, inner_annulus_scaling, outer_annulus_scaling], float
         )
@@ -405,7 +426,8 @@ class PhotometryRegions:
         root_path = Path(root).expanduser().resolve()
         image = Path(image_path).expanduser().resolve()
         image_relative = image.relative_to(root_path)
-        header = fits.getheader(image)
+        if header is None:
+            header = fits.getheader(image)
         directory, stem, filter_name = cls._output_layout(header, sources)
         aperture_path = directory / f'{stem}_aperture.reg'
         background_path = directory / f'{stem}_background.reg'
@@ -426,16 +448,26 @@ class PhotometryRegions:
                 "annulus_inner": float(scales[1]),
                 "annulus_outer": float(scales[2]),
             },
+            "centroid_controls": {"box_size": box_size, "max_shift": shift_limit},
             "sources": [],
             "reviewed": False,
         }
         if bin_id is not None:
             state['bin_id'] = bin_id
-        session = cls(root_path, manifest, state)
+        region_sources = tuple(
+            (info.source_name, info.source_role, info.source_coordinate)
+            for info in sources.source_infos
+        )
+        return cls(root_path, manifest, state), region_sources
+
+    def _generate_regions(
+        self, region_sources: tuple[_RegionSource, ...], *, overwrite: bool,
+    ) -> PhotometryRegions:
+        """Measure centroids and write this session using only its source coordinates."""
         for path in (
-            session.aperture_path,
-            session.background_path,
-            session._resolve(manifest),
+            self.aperture_path,
+            self.background_path,
+            self._resolve(self.manifest_path),
         ):
             if path.exists() and not overwrite:
                 raise FileExistsError(
@@ -443,7 +475,7 @@ class PhotometryRegions:
                     "or overwrite=True to regenerate explicitly."
                 )
 
-        with fits.open(image, mode="readonly", memmap=False) as hdul:
+        with fits.open(self.image_path, mode="readonly", memmap=False) as hdul:
             data = np.asarray(hdul[0].data, dtype=float)
             header = hdul[0].header
             if data.ndim != 2:
@@ -460,8 +492,14 @@ class PhotometryRegions:
         wcs = WCS(header)
         if not wcs.has_celestial:
             raise ValueError("Image requires celestial WCS.")
+        state = self._state
+        field_name = state["field_name"]
+        if field_name != header.get("FIELD"):
+            raise ValueError("Source field does not match image FIELD.")
         state["fwhm"] = fwhm
-        state["centroid_controls"] = {"box_size": box_size, "max_shift": shift_limit}
+        box_size = state["centroid_controls"]["box_size"]
+        shift_limit = state["centroid_controls"]["max_shift"]
+        scales = np.array([state["scaling_factors"][name] for name in ("aperture", "annulus_inner", "annulus_outer")])
         radii = scales * fwhm
         background_error = ""
         try:
@@ -478,13 +516,10 @@ class PhotometryRegions:
             signal = None
             background_error = f"Background estimation failed: {error}"
 
-        for info in sources.source_infos:
-            if info.observation_field.field_name != header.get("FIELD"):
-                raise ValueError("Source field does not match image FIELD.")
-            name = info.source_name
+        for name, role, coordinate in region_sources:
             if any(character in name for character in "{}\\\n\r"):
                 raise ValueError("Source ID contains unsupported DS9 tag characters.")
-            x, y = skycoord_to_pixel(info.source_coordinate, wcs, origin=0, mode="all")
+            x, y = skycoord_to_pixel(coordinate, wcs, origin=0, mode="all")
             initial = np.array([float(x), float(y)])
             if not np.all(np.isfinite(initial)) or not (
                 0 <= x < data.shape[1] and 0 <= y < data.shape[0]
@@ -544,8 +579,8 @@ class PhotometryRegions:
             state["sources"].append(
                 {
                     "source_id": name,
-                    "field_name": info.observation_field.field_name,
-                    "source_role": info.source_role,
+                    "field_name": field_name,
+                    "source_role": role,
                     "aperture_path": state["aperture_path"],
                     "background_path": state["background_path"],
                     "initial_x": initial[0],
@@ -565,12 +600,12 @@ class PhotometryRegions:
                     "generated_radii": radii.tolist(),
                     "accepted": True,
                     "reviewed": False,
-                    "aperture_valid_fraction": cls._valid_fraction(aperture, invalid),
-                    "annulus_valid_fraction": cls._valid_fraction(annulus, invalid),
+                    "aperture_valid_fraction": self._valid_fraction(aperture, invalid),
+                    "annulus_valid_fraction": self._valid_fraction(annulus, invalid),
                 }
             )
-        session._publish(state)
-        return session
+        self._publish(state)
+        return self
 
     @staticmethod
     def _region_text(

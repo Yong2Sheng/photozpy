@@ -132,8 +132,8 @@ def test_manual_intervals_keep_gaps_and_roundtrip_times(tmp_path, target, origin
 
 def test_requires_declared_or_explicit_timescale_and_checks_mjd(tmp_path, target, origin):
     write_exposure(tmp_path / 'missing_scale.fits', origin, TIMESYS=None)
-    write_exposure(tmp_path / 'mjd_only.fits', origin, **{'DATE-OBS': None, 'MJD-OBS': (origin - 1*u.s).mjd})
-    write_exposure(tmp_path / 'conflict.fits', origin, **{'MJD-OBS': (origin + 20*u.s).mjd})
+    write_exposure(tmp_path / 'mjd_only.fits', origin, **{'DATE-OBS': None, 'MJD-OBS': (origin - 1 * u.s).mjd})
+    write_exposure(tmp_path / 'conflict.fits', origin, **{'MJD-OBS': (origin + 20 * u.s).mjd})
     good = ImageFileCollection(tmp_path, filenames=['missing_scale.fits', 'mjd_only.fits'])
     with pytest.raises(ValueError, match='TIMESYS'):
         LightCurvePlan.plan_light_curve(good, sources=target)
@@ -331,6 +331,7 @@ def test_manual_intervals_show_a_crosshair_cursor(tmp_path, target, origin):
     editor._mode.value = 'per_exposure'
     assert not editor._brush_cursor
     assert 'photozpy-brushing' not in editor.widget._dom_classes
+
 
 def test_filter_selector_writes_a_per_filter_override(tmp_path, target, origin):
     pytest.importorskip('ipywidgets')

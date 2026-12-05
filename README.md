@@ -313,17 +313,21 @@ new windows. Use
 directory. The tables include the input file paths. Reload them with
 `LightCurvePlan.read(output_directory)` from `photozpy.light_curve`.
 
-Use the plan to prepare science images and measure the occupied bins:
+Prepare the science images, generate and review the aperture and background
+regions in DS9, then measure the occupied bins.
 
 ```python
 bin_images = plan.prepare_bin_images(sources, root=analysis_dir)
 # Run plate solving and FWHM measurement on bin_images before generating regions.
 # Select Light for original single exposures and Master Light for bin stacks.
-bin_regions = plan.prepare_photometry(sources, root=analysis_dir)
+bin_regions = plan.prepare_regions(sources, root=analysis_dir, workers=4)
 bin_regions.review()
-curve = plan.measure_photometry(sources, bin_regions)
+curve = plan.measure_photometry(sources, root=analysis_dir)
 display(curve[["source_id", "filter", "bin_id", "time", "magnitude", "magnitude_error"]])
 ```
+
+To rerun photometry, call `measure_photometry(sources, root=analysis_dir)` on
+the same plan. It reads the saved regions and review decisions for that plan.
 
 Single-exposure bins return the original FITS. Multi-exposure bins write an
 average stack using frames registered to the same field reference. A stack
