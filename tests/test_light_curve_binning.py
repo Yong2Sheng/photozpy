@@ -144,6 +144,35 @@ def test_requires_declared_or_explicit_timescale_and_checks_mjd(tmp_path, target
         LightCurvePlan.plan_light_curve(conflict, sources=target)
 
 
+@pytest.mark.parametrize('mjd_card', [
+    '61396.98073483',
+    '61396.980734830',
+    '6.139698073483E+04',
+])
+def test_rounded_mjd_preserves_precise_date_obs(tmp_path, target, mjd_card):
+    start = Time('2026-12-22T23:32:15.489275', scale='utc', precision=6)
+    path = tmp_path / 'rounded.fits'
+    write_exposure(path, start + 1 * u.s)
+    with fits.open(path, mode='update') as hdul:
+        hdul[0].header.append(fits.Card.fromstring(f'MJD-OBS = {mjd_card:>20}'))
+
+    plan = LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), sources=target)
+
+    assert plan.exposures['midpoint'][0].isclose(start + 1 * u.s, atol=1 * u.ns)
+
+
+@pytest.mark.parametrize('mjd_card', ['61396.98073490', '61396'])
+def test_mjd_rounding_does_not_hide_a_real_discrepancy(tmp_path, target, mjd_card):
+    start = Time('2026-12-22T23:32:15.489275', scale='utc', precision=6)
+    path = tmp_path / 'conflict.fits'
+    write_exposure(path, start + 1 * u.s)
+    with fits.open(path, mode='update') as hdul:
+        hdul[0].header.append(fits.Card.fromstring(f'MJD-OBS = {mjd_card:>20}'))
+
+    with pytest.raises(ValueError, match='disagree'):
+        LightCurvePlan.plan_light_curve(ImageFileCollection(tmp_path), sources=target)
+
+
 def test_fixed_durations_are_elapsed_time_across_a_leap_second(tmp_path, target):
     epoch = Time('2016-12-31T23:59:59', scale='utc', precision=9)
     write_exposure(tmp_path / 'leap.fits', epoch + 1 * u.s)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass, fields
-from decimal import ROUND_FLOOR
+from decimal import Decimal, ROUND_FLOOR
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
@@ -201,7 +201,18 @@ def _observation_start(header: fits.Header, path: Path, fallback: str | None) ->
         return mjd
     if mjd is not None:
         fraction = timestamp.rstrip('Z').partition('.')[2]
-        tolerance = (0.5 * 10 ** -len(fraction) + abs(np.spacing(mjd_value)) * 86400) * u.s
+        # FITS/WCS serialization can round MJD-OBS to fewer decimal places
+        # than the original timestamp. Inspect the stored card to preserve
+        # significant trailing zeros and scientific notation. Limit this
+        # additional tolerance to half of 1e-8 day (0.432 ms), so coarse
+        # or integer MJDs cannot hide a genuine timing discrepancy.
+        mjd_card = header.cards['MJD-OBS']
+        mjd_text = (str(mjd_card.value) if isinstance(mjd_card.value, str)
+                    else mjd_card.image[10:].split('/', 1)[0].strip())
+        exponent = Decimal(mjd_text.replace('D', 'E')).as_tuple().exponent
+        mjd_rounding = 0.5 * 10.0 ** min(exponent, -8)
+        tolerance = (0.5 * 10 ** -len(fraction)
+                     + (mjd_rounding + abs(np.spacing(mjd_value))) * 86400) * u.s
         if not start.isclose(mjd, atol=tolerance):
             raise ValueError(f'{path.name}: DATE-OBS and MJD-OBS disagree.')
     return start
